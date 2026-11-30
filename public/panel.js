@@ -1,6 +1,7 @@
 // The owner's panel. In Catalan: only its owner reads it. It is drawn from the description of each game.
 const main = document.querySelector("#main");
 const PLANS = { demo: "Demo sense correu", email: "Afegit en donar el correu", subscriber: "Subscriptor" };
+const STATES = { demo: "Sense correu", email: "Amb correu", subscriber: "Subscriptor" };
 /** The games: the pages of each are at #<game>/<page>. */
 let games = [];
 let game = null;
@@ -128,6 +129,11 @@ function settingsForm(g, send, hint) {
       inputs.push({ key: s.key, input, was: input.value });
       return input;
     }
+    if (s.options) {
+      const input = el("select", { id: `set-${s.key}`, class: own ? "own" : "", ariaLabel: s.label }, [["", `${s.fallback == null ? "cap" : s.options[s.fallback]} (def.)`], ...s.options.map((o, i) => [String(i), o])].map(([value, label]) => el("option", { value, selected: value === (own ? String(g.own[s.key]) : "") }, label)));
+      inputs.push({ key: s.key, input, was: input.value });
+      return input;
+    }
     const input = el("input", { type: "number", id: `set-${s.key}`, min: 0, max: s.max, step: s.integer ? 1 : "any", value: own ? g.own[s.key] : "", placeholder: s.fallback == null ? "cap" : String(s.fallback), class: own ? "own" : "", ariaLabel: s.label });
     inputs.push({ key: s.key, input, was: input.value });
     return input;
@@ -136,11 +142,17 @@ function settingsForm(g, send, hint) {
   const withUnit = (input, unit = "") => el("span", { class: "field" }, input, el("small", { class: "hint" }, unit));
   const by = new Map(g.settings.map((s) => [s.key, s]));
   const amounts = g.plans.filter((p) => g.kinds.some((k) => by.has(`${p}.${k.id}`)));
-  const grid = amounts.length && set(table(["", ...g.kinds.map((k) => ({ num: k.label }))], amounts.map((p) => el("tr", {}, el("th", { scope: "row" }, PLANS[p]), g.kinds.map((k) => {
+  const grid = amounts.length && set(table(["Quantitats", ...g.kinds.map((k) => ({ num: k.label }))], amounts.map((p) => el("tr", {}, el("th", { scope: "row" }, PLANS[p]), g.kinds.map((k) => {
     const s = by.get(`${p}.${k.id}`);
     return el("td", { class: "num" }, s && withUnit(field(s), p !== "subscriber" ? "" : k.subscriberPer === "day" ? "/dia" : "/mes"));
   })))));
   const inGrid = new Set(amounts.flatMap((p) => g.kinds.map((k) => `${p}.${k.id}`)));
+  // What each plan lets a player have.
+  const limits = (g.limits ?? []).filter((l) => by.has(`limit.demo.${l.id}`));
+  const caps = limits.length && set(table(["Límits", ...limits.map((l) => ({ num: l.label }))], g.plans.map((p) => el("tr", {}, el("th", { scope: "row" }, STATES[p]), limits.map((l) => {
+    inGrid.add(`limit.${p}.${l.id}`);
+    return el("td", { class: "num" }, withUnit(field(by.get(`limit.${p}.${l.id}`)), l.unit));
+  })))));
   const rest = g.settings.filter((s) => !inGrid.has(s.key));
   const list = rest.length && set(table(["Setting", { num: "Valor" }], rest.map((s) => el("tr", {}, el("td", {}, el("label", { htmlFor: `set-${s.key}` }, s.label), s.hint && el("div", { class: "hint" }, s.hint)), el("td", { class: "num" }, withUnit(field(s), s.unit))))));
   const save = el("button", {}, "Desa");
@@ -155,7 +167,7 @@ function settingsForm(g, send, hint) {
     toast("Desat.");
     await route();
   }));
-  return el("div", {}, grid, list, el("p", { class: "hint" }, `${hint} Un camp buit agafa el número gris.`), el("div", { class: "row" }, save));
+  return el("div", {}, grid, caps, list, el("p", { class: "hint" }, `${hint} Un camp buit agafa el número gris.`), el("div", { class: "row" }, save));
 }
 
 async function settings() {

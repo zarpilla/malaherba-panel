@@ -14,6 +14,16 @@ export interface Kind {
 export const PLANS = ["demo", "email", "subscriber"] as const;
 export type Plan = (typeof PLANS)[number];
 
+/** Something a player can have so much of at once, and nothing spends: how many cities, how big... */
+export interface Limit {
+  id: string;
+  label: string;
+  unit?: string;
+  hint?: string;
+  options?: string[];
+  max: number;
+}
+
 /** A number the owner can change (a switch is 0 or 1): for everyone, and, if it makes sense, for one player. */
 export interface Setting {
   key: string;
@@ -21,6 +31,8 @@ export interface Setting {
   hint?: string;
   unit?: string;
   type?: "switch";
+  /** What the numbers mean, from 0: it is chosen from a list. */
+  options?: string[];
   /** When it is not set (null: none, no limit; or whatever the game has of its own). */
   builtIn: number | null;
   max: number;
@@ -34,6 +46,8 @@ export interface Game {
   /** Its colour on the studio's site: the panel takes it on the game's pages. */
   color: string;
   kinds: Kind[];
+  /** What each plan lets a player have ("limit.demo.cities"...): the game's server sees to it. */
+  limits: Limit[];
   settings: Setting[];
 }
 
@@ -52,6 +66,19 @@ export function amountSettings(kinds: Kind[], builtIn: Record<Plan, Record<strin
   return PLANS.flatMap((plan) => kinds.map((k) => ({ key: `${plan}.${k.id}`, label: `${PLAN_LABEL[plan]}: ${k.label}`, builtIn: builtIn[plan][k.id] ?? 0, max: 1_000_000, integer: true, perPlayer: true })));
 }
 
+const STATE_LABEL: Record<Plan, string> = { demo: "Sense correu", email: "Amb correu", subscriber: "Subscriptor" };
+
+/** The limits of each plan, as settings; null: none. */
+export function limitSettings(limits: Limit[], builtIn: Record<Plan, Record<string, number | null>>): Setting[] {
+  return PLANS.flatMap((plan) => limits.map((l) => ({ key: `limit.${plan}.${l.id}`, label: `${STATE_LABEL[plan]}: ${l.label}`, ...(l.hint ? { hint: l.hint } : {}), ...(l.unit ? { unit: l.unit } : {}), ...(l.options ? { options: l.options } : {}), builtIn: builtIn[plan][l.id] ?? null, max: l.max, integer: true, perPlayer: true })));
+}
+
+const VERBA_LIMITS: Limit[] = [
+  { id: "cities", label: "Ciutats", max: 10_000 },
+  { id: "side", label: "Costat del terreny", unit: "cel·les", max: 1000 },
+  { id: "era", label: "Última era", options: ["Assentament", "Poble", "Vila", "Ciutat", "Metròpoli", "Ecòpoli", "Biòpoli", "Simbiòpoli", "Arcòpoli"], max: 8 },
+];
+
 const VERBA_KINDS: Kind[] = [
   { id: "orders", label: "Ordres", subscriberPer: "month" },
   { id: "voice", label: "Lectures de veu", subscriberPer: "month" },
@@ -64,8 +91,11 @@ export const GAMES: Game[] = [
     name: "VERBA",
     color: "#b79be8",
     kinds: VERBA_KINDS,
+    limits: VERBA_LIMITS,
     settings: [
       ...amountSettings(VERBA_KINDS, { demo: { orders: 10, voice: 0, drawings: 0 }, email: { orders: 30, voice: 20, drawings: 3 }, subscriber: { orders: 1500, voice: 600, drawings: 3 } }),
+      ...limitSettings(VERBA_LIMITS, { demo: { cities: 1, side: 80, era: 3 }, email: { cities: 10, side: 150, era: 8 }, subscriber: { cities: 500, side: 240, era: 8 } }),
+      { key: "forgetDays", label: "Dies que es guarda una ciutat sense correu", hint: "Des de l'últim dia que s'hi va jugar. Després s'esborra. Només en producció.", unit: "dies", builtIn: 60, max: 3650, integer: true, perPlayer: false },
       COUNTED,
       networkSetting(VERBA_KINDS[0], 25),
       { key: "dailyUsd", label: "Sostre de despesa del dia", hint: "Quan s'hi arriba, l'Artífex descansa per als qui no són subscriptors.", unit: "$", builtIn: null, max: 10_000, integer: false, perPlayer: false },
