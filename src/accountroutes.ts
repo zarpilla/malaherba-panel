@@ -5,7 +5,7 @@ import { bearer, clientIp, playerIp, fromGame, fromPlayer } from "./gameauth.ts"
 import type { Game } from "./games.ts";
 import { newHandoff, takeHandoff } from "./handoff.ts";
 import { ipAllows } from "./limits.ts";
-import { backUrl, billingOf, checked, checkout, portal, sells, willBeCharged } from "./subscriptions.ts";
+import { backUrl, billingOf, checked, checkout, portal, refresh, sells, willBeCharged } from "./subscriptions.ts";
 import { mailEnabled, sendCode } from "./mailer.ts";
 import { setting } from "./settings.ts";
 
@@ -154,5 +154,10 @@ const withBack = (f: (player: Player, g: Game, back: string, locale: unknown) =>
 
 accountRoutes.post("/subscribe", withBack((player, g, back, locale) => checkout(g, player, back, locale)));
 accountRoutes.post("/billing", withBack((player, _g, back, locale) => portal(player, back, locale)));
+/** Back from Stripe's page of the subscription. (The notice of what was done there will come too.) */
+accountRoutes.post("/billing/check", withStripe(async (player, g) => {
+  await refresh(g, player.id);
+  return { ok: true };
+}));
 /** Back from paying: Stripe is asked how it went. (Its notice will come too; whichever is first.) */
 accountRoutes.post("/subscribe/check", withStripe(async (player, g, req) => ({ state: await checked(g, player, String(req.body?.session ?? "")) })));

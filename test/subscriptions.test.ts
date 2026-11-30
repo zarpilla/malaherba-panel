@@ -123,7 +123,12 @@ test("back from paying, before any notice: Stripe is asked, and only for one's o
 test("cancelled: until the end of what is paid, and no more", async () => {
   const { p, sub } = await bought();
   const end = sub.items.data[0].current_period_end;
-  sub.cancel_at_period_end = true;
+  // As Stripe's page does it: with the day, and cancel_at_period_end stays false. The player comes back before any notice.
+  sub.cancel_at = end;
+  assert.equal((await account(p)).billing.subscription.cancels, false);
+  assert.equal((await s.post("/account/billing", { back: BACK, locale: "ca" }, p.token)).status, 200);
+  assert.equal(st.s.asked.at(-1)!.body.return_url, `${BACK}?lang=ca&billing=1`);
+  assert.equal((await s.post("/account/billing/check", {}, p.token)).status, 200);
   await tell("customer.subscription.updated", sub);
   let a = await account(p);
   assert.equal(a.subscriber, true);
@@ -131,8 +136,13 @@ test("cancelled: until the end of what is paid, and no more", async () => {
   assert.equal(a.billing.subscription.until, new Date(end * 1000).toISOString());
   const e = () => db.prepare("SELECT ends FROM entitlements WHERE player_id = ?").get(p.id) as { ends: string };
   assert.equal(e().ends, new Date(end * 1000).toISOString(), "with no days more");
-  // Thought better of it.
+  // (the API can also say it the other way)
+  Object.assign(sub, { cancel_at: null, cancel_at_period_end: true });
+  await tell("customer.subscription.updated", sub);
+  assert.equal(e().ends, new Date(end * 1000).toISOString());
   sub.cancel_at_period_end = false;
+  // Thought better of it.
+  sub.cancel_at = null;
   await tell("customer.subscription.updated", sub);
   assert.ok(e().ends > new Date(end * 1000).toISOString());
   Object.assign(sub, { status: "canceled", ended_at: now() - 5 });
@@ -216,7 +226,7 @@ test("the account is not deleted while it will be charged", async () => {
     return s.post("/account/delete", { code: codeTo(p.email) }, p.token);
   };
   assert.equal((await del()).body.error, "account.paying");
-  sub.cancel_at_period_end = true;
+  sub.cancel_at = sub.items.data[0].current_period_end;
   await tell("customer.subscription.updated", sub);
   assert.equal((await del()).status, 200);
   for (const t of ["subscriptions", "customers", "checkouts", "entitlements"]) assert.equal(db.prepare(`SELECT 1 FROM ${t} WHERE player_id = ?`).get(p.id), undefined, t);
