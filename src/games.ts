@@ -94,7 +94,7 @@ export const GAMES: Game[] = [
     limits: VERBA_LIMITS,
     settings: [
       ...amountSettings(VERBA_KINDS, { demo: { orders: 10, voice: 0, drawings: 0 }, email: { orders: 30, voice: 20, drawings: 3 }, subscriber: { orders: 1500, voice: 600, drawings: 3 } }),
-      ...limitSettings(VERBA_LIMITS, { demo: { cities: 1, side: 80, era: 3 }, email: { cities: 10, side: 150, era: 8 }, subscriber: { cities: 500, side: 240, era: 8 } }),
+      ...limitSettings(VERBA_LIMITS, { demo: { cities: 1, side: 80, era: 3 }, email: { cities: 3, side: 150, era: 8 }, subscriber: { cities: 100, side: 240, era: 8 } }),
       { key: "forgetDays", label: "Dies que es guarda una ciutat sense correu", hint: "Des de l'últim dia que s'hi va jugar. Després s'esborra. Només en producció.", unit: "dies", builtIn: 60, max: 3650, integer: true, perPlayer: false },
       COUNTED,
       networkSetting(VERBA_KINDS[0], 25),
