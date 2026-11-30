@@ -10,13 +10,13 @@
   --line: #2f2a44;
   --edge: #6d668a; /* what is written in: 3:1 on the night */
   --accent: var(--sap);
-  --display: "Pixelify Sans", "Courier New", monospace;
-  --body: "Atkinson Hyperlegible", system-ui, sans-serif;
+  --brand: "Pixelify Sans", "Courier New", monospace; /* only the studio's name */
+  --body: "Inter", system-ui, sans-serif;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--night); color: var(--ink); font: 400 1rem/1.55 var(--body); }
+body { margin: 0; background: var(--night); color: var(--ink); font: 400 .95rem/1.55 var(--body); }
 a { color: var(--accent); text-underline-offset: 3px; }
 :focus-visible { outline: 2px solid var(--sap); outline-offset: 2px; }
 
@@ -24,17 +24,17 @@ header { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; ju
 h1 { margin: 0; font-size: inherit; }
 .logo { display: flex; align-items: center; gap: 12px; color: var(--ink); text-decoration: none; }
 .logo svg { width: 32px; height: 32px; flex: none; image-rendering: pixelated; }
-.logo b { font: 700 1.3rem/1 var(--display); letter-spacing: .02em; }
+.logo b { font: 700 1.3rem/1 var(--brand); letter-spacing: .02em; }
 .logo b span { color: var(--sap); }
 .logo small { color: var(--ink-dim); font: 400 .95rem/1 var(--body); }
 nav { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-nav a, nav button { min-height: 40px; display: inline-flex; align-items: center; padding: 0 12px; color: var(--ink-dim); font: 500 1rem/1 var(--display); text-decoration: none; background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer; }
+nav a, nav button { min-height: 40px; display: inline-flex; align-items: center; padding: 0 12px; color: var(--ink-dim); font: 500 1rem/1 var(--body); text-decoration: none; background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer; }
 nav a:hover, nav button:hover { color: var(--ink); }
 nav a.on { color: var(--accent); border-bottom-color: var(--accent); }
 nav select { margin-right: 8px; }
 
 main { max-width: 1120px; margin: 0 auto; padding-block: 28px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
-h2, h3 { font-family: var(--display); text-wrap: balance; line-height: 1.15; }
+h2, h3 { letter-spacing: -.015em; text-wrap: balance; line-height: 1.15; }
 h2 { font-weight: 600; font-size: 1.75rem; margin: 36px 0 14px; }
 h2:first-child { margin-top: 0; }
 h3 { font-weight: 600; font-size: 1.2rem; margin: 30px 0 10px; }
@@ -45,7 +45,7 @@ main p { margin: 0 0 12px; max-width: 75ch; }
 
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); border: 2px solid var(--line); background: var(--night-2); }
 .card { padding: 14px 16px; box-shadow: 2px 0 0 var(--line), 0 2px 0 var(--line); }
-.card b { display: block; font: 700 1.7rem/1.15 var(--body); color: var(--accent); /* not the pixels: a 5 reads as an 8 */ font-variant-numeric: tabular-nums; }
+.card b { display: block; font: 700 1.7rem/1.15 var(--body); color: var(--accent); font-variant-numeric: tabular-nums; }
 .card span { color: var(--ink-dim); font-size: .92rem; }
 .cards { overflow: hidden; }
 .bars { height: 130px; margin-top: 12px; padding: 12px; border: 2px solid var(--line); background: var(--night-2); }
@@ -71,7 +71,7 @@ input::placeholder { color: var(--ink-dim); opacity: 1; }
 input[type="number"] { width: 118px; text-align: right; }
 input:invalid { border-color: var(--wax); }
 input.own, select.own { border-color: var(--accent); color: var(--accent); font-weight: 700; }
-main button { min-height: 40px; padding: 0 16px; font: 700 1rem/1 var(--display); letter-spacing: .02em; color: var(--night); background: var(--accent); border: 2px solid var(--accent); cursor: pointer; }
+main button { min-height: 40px; padding: 0 16px; font: 600 .95rem/1 var(--body); color: var(--night); background: var(--accent); border: 2px solid var(--accent); cursor: pointer; }
 main button:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); }
 main button.soft { background: none; color: var(--accent); }
 main button.soft:hover:not(:disabled) { background: none; color: var(--ink); }
