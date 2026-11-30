@@ -6,12 +6,19 @@ import type { Game } from "./games.ts";
 import { newHandoff, takeHandoff } from "./handoff.ts";
 import { ipAllows } from "./limits.ts";
 import { mailEnabled, sendCode } from "./mailer.ts";
+import { setting } from "./settings.ts";
 
 // A player's account. The browser never comes here: its game's server passes it on, with its own key.
 
+/** What confirming an email would add to the demo; null when there is one already, or nothing is counted. */
+function offer(player: Player, game: Game) {
+  if (emailOf(player.id) || !allowancesOf(game).counted()) return null;
+  return Object.fromEntries(game.kinds.map((k) => [k.id, setting(game, `email.${k.id}`, player.id) ?? 0]));
+}
+
 export function accountOf(player: Player, game: Game) {
   const a = allowancesOf(game);
-  return { id: player.id, name: player.name, anonymous: isAnonymous(player.id), email: emailOf(player.id), news: wantsNews(player.id), mail: mailEnabled(), subscriber: a.isSubscriber(player.id), left: a.left(player.id) };
+  return { id: player.id, name: player.name, anonymous: isAnonymous(player.id), email: emailOf(player.id), news: wantsNews(player.id), mail: mailEnabled(), subscriber: a.isSubscriber(player.id), left: a.left(player.id), offer: offer(player, game) };
 }
 /** A name as it is kept, or null. (The game has said before whether it likes it.) */
 const cleanName = (raw: unknown) => {
