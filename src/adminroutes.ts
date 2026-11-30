@@ -3,6 +3,8 @@ import { emailOf, isAnonymous, wantsNews } from "./accounts.ts";
 import { addMonths, allowancesOf, endEntitlement, grantsOf } from "./allowances.ts";
 import { db } from "./db.ts";
 import { gameById, GAMES, keyOf, PLANS, urlOf, type Game } from "./games.ts";
+import { testMode } from "./stripe.ts";
+import { income, priceOf, subscriptionOf } from "./subscriptions.ts";
 import { mailEnabled } from "./mailer.ts";
 import { ownSettings, setSetting, setting, valid } from "./settings.ts";
 import { spendDays, spentBy, spentToday } from "./spend.ts";
@@ -80,6 +82,7 @@ adminRoutes.get("/games/:game", inGame(async (g, _req, res) => res.json({
   ...described(g),
   ...figures(g),
   stats: (await fromServer(g, "stats"))?.stats ?? null,
+  income: { ...income(g), test: testMode(), webhook: !!process.env.STRIPE_WEBHOOK_SECRET?.trim(), charged: await priceOf(g) },
   ceiling: g.settings.some((s) => s.key === "dailyUsd") ? setting(g, "dailyUsd") : null,
   spend: spendDays(g),
   log: db.prepare("SELECT at, what FROM admin_log WHERE game = ? ORDER BY rowid DESC LIMIT 30").all(g.id),
@@ -141,6 +144,8 @@ async function details(g: Game, p: Row) {
     subscriber: a.isSubscriber(p.id),
     left,
     usd: spentBy(g, p.id),
+    subscription: subscriptionOf(g, p.id) ?? null,
+    test: testMode(),
     game: { ...described(g), settings: described(g).settings.filter((s) => s.perPlayer).map((s) => ({ ...s, fallback: setting(g, s.key) })), own: ownSettings(g, p.id) },
     ...grantsOf(p.id, g.id),
     tables: (await fromServer(g, `players/${encodeURIComponent(p.id)}`))?.tables ?? null,

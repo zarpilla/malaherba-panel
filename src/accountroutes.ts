@@ -1,10 +1,11 @@
 import express from "express";
 import { anonymousPlayer, cleanEmail, closeSession, confirmEmail, deleteAccount, emailOf, everythingOf, isAnonymous, namedPlayer, newCode, renamePlayer, setNews, takeCode, throwaway, wantsNews, type Player } from "./accounts.ts";
-import { allowancesOf, grantsOf, isPaying, standing } from "./allowances.ts";
+import { allowancesOf, grantsOf, standing } from "./allowances.ts";
 import { bearer, clientIp, playerIp, fromGame, fromPlayer } from "./gameauth.ts";
 import type { Game } from "./games.ts";
 import { newHandoff, takeHandoff } from "./handoff.ts";
 import { ipAllows } from "./limits.ts";
+import { backUrl, billingOf, checked, checkout, portal, sells, willBeCharged } from "./subscriptions.ts";
 import { mailEnabled, sendCode } from "./mailer.ts";
 import { setting } from "./settings.ts";
 
@@ -45,7 +46,7 @@ accountRoutes.post("/new", fromGame((_g, req, res) => {
   res.status(201).json({ ...made.player, anonymous: false, token: made.token });
 }));
 
-accountRoutes.get("/", fromPlayer((player, g, req, res) => res.json(accountOf(player, g, playerIp(req)))));
+accountRoutes.get("/", fromPlayer(async (player, g, req, res) => res.json({ ...accountOf(player, g, playerIp(req)), billing: await billingOf(g, player.id) })));
 
 accountRoutes.post("/name", fromPlayer((player, g, req, res) => {
   const name = cleanName(req.body?.name);
@@ -120,7 +121,7 @@ accountRoutes.post("/delete/code", fromPlayer((player, _g, req, res) => {
 
 /** Deletes the account for good, in every game: with the code, or with no email, with the player's name written again. */
 accountRoutes.post("/delete", fromPlayer((player, _g, req, res) => {
-  if (isPaying(player.id)) return res.status(409).json({ error: "account.paying" });
+  if (willBeCharged(player.id)) return res.status(409).json({ error: "account.paying" });
   if (!ipAllows(clientIp(req), "tries")) return res.status(429).json({ error: "account.tooMany" });
   const email = emailOf(player.id);
   if (email ? !takeCode(email, player.id, "delete", digits(req.body?.code)) : String(req.body?.name ?? "") !== player.name) return res.status(400).json({ error: "account.badCode" });
@@ -128,3 +129,30 @@ accountRoutes.post("/delete", fromPlayer((player, _g, req, res) => {
   console.log("[accounts] an account was deleted");
   res.json({ ok: true });
 }));
+
+// --- The subscription ------------------------------------------------------------------------------
+
+/** What is asked of Stripe, and why it could not be. */
+const withStripe = (f: (player: Player, g: Game, req: express.Request) => Promise<Record<string, unknown>>) =>
+  fromPlayer(async (player, g, req, res) => {
+    if (!sells(g)) return res.status(404).json({ error: "billing.off" });
+    if (!ipAllows(clientIp(req), "tries")) return res.status(429).json({ error: "account.tooMany" });
+    try {
+      const out = await f(player, g, req);
+      res.status("error" in out ? 409 : 200).json(out);
+    } catch (err) {
+      console.error("[stripe]", err instanceof Error ? err.message : err);
+      res.status(502).json({ error: "billing.down" });
+    }
+  });
+/** `back`: where the game is. Its server says it, never the browser. */
+const withBack = (f: (player: Player, g: Game, back: string, locale: unknown) => Promise<Record<string, unknown>>) =>
+  withStripe(async (player, g, req) => {
+    const back = backUrl(req.body?.back);
+    return back ? f(player, g, back, req.body?.locale) : { error: "billing.off" };
+  });
+
+accountRoutes.post("/subscribe", withBack((player, g, back, locale) => checkout(g, player, back, locale)));
+accountRoutes.post("/billing", withBack((player, _g, back, locale) => portal(player, back, locale)));
+/** Back from paying: Stripe is asked how it went. (Its notice will come too; whichever is first.) */
+accountRoutes.post("/subscribe/check", withStripe(async (player, g, req) => ({ state: await checked(g, player, String(req.body?.session ?? "")) })));
