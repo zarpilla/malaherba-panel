@@ -61,7 +61,6 @@ test("a subscriber: so much a month, that does not add up; drawings by the day",
   al.endEntitlement(id, "2027-04-02T00:00:00.000Z");
   assert.equal(v.isSubscriber(p.id, "2027-04-01T00:00:00.000Z"), true);
   assert.equal(v.left(p.id, undefined, "2027-04-02T00:00:00.000Z")!.orders, 10);
-  assert.equal(al.isPaying(p.id, at), false, "a gift is not paid for");
 });
 
 test("several games: nothing of one is the other's", () => {

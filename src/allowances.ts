@@ -65,10 +65,6 @@ export function endEntitlement(id: string, at = new Date().toISOString()) {
   db.prepare("UPDATE grants SET ends = ? WHERE source LIKE ? AND (ends IS NULL OR ends > ?)").run(at, `${id}:%`, at);
 }
 
-/** A subscription to any game someone is still paying for: it is cancelled before the account is deleted. */
-export const isPaying = (playerId: string, at = new Date().toISOString()) =>
-  !!db.prepare("SELECT 1 FROM entitlements WHERE player_id = ? AND source <> 'gift' AND (ends IS NULL OR ends > ?)").get(playerId, at);
-
 /** Everything kept about what a player was given, in a game or in all of them. */
 export const grantsOf = (playerId: string, game: string | null = null) => ({
   entitlements: db.prepare("SELECT id, game, source, starts, ends FROM entitlements WHERE player_id = ? AND game = COALESCE(?, game)").all(playerId, game),

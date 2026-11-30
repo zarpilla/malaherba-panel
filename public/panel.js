@@ -1,6 +1,7 @@
 // The owner's panel. In Catalan: only its owner reads it. It is drawn from the description of each game.
 const main = document.querySelector("#main");
 const PLANS = { demo: "Demo sense correu", email: "Afegit en donar el correu", subscriber: "Subscriptor" };
+const STATUS = { active: "Activa", trialing: "De prova", past_due: "Pagament fallit", canceled: "Cancel·lada", unpaid: "Sense pagar", incomplete: "Sense acabar", incomplete_expired: "Caducada", paused: "Aturada" };
 const STATES = { demo: "Sense correu", email: "Amb correu", subscriber: "Subscriptor" };
 /** The games: the pages of each are at #<game>/<page>. */
 let games = [];
@@ -13,6 +14,7 @@ const el = (tag, props = {}, ...kids) => {
   return e;
 };
 const num = (n, d = 0) => new Intl.NumberFormat("ca", { maximumFractionDigits: d }).format(n);
+const money = (cents, currency) => new Intl.NumberFormat("ca", { style: "currency", currency }).format(cents / 100);
 const usd = (n) => `${new Intl.NumberFormat("ca", { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(n)} $`;
 const date = (s) => (s ? new Date(s).toLocaleDateString("ca") : "—");
 const when = (s) => new Date(s).toLocaleString("ca", { dateStyle: "short", timeStyle: "short" });
@@ -110,6 +112,12 @@ async function overview() {
     !o.counted && el("div", { class: "note" }, "El saldo no es compta: tothom hi té la IA lliure. Es canvia a Settings."),
     el("div", { class: "cards" }, card(num(o.players), "jugadors"), card(num(o.subscribers), "subscriptors"), (o.stats ?? []).map((s) => card(num(s.value), s.label))),
     !o.stats && el("p", { class: "hint" }, "El servidor del joc no respon: no se'n veuen les xifres pròpies."),
+    el("h2", {}, "Ingressos"),
+    o.income.sells && !o.income.webhook && el("div", { class: "note" }, "Falta STRIPE_WEBHOOK_SECRET al .env del panell: els avisos de Stripe no s'accepten."),
+    o.income.sells && o.income.test && el("div", { class: "note" }, "Stripe és en mode de prova: ningú no paga de debò."),
+    o.income.sells
+      ? el("div", { class: "cards" }, card(o.income.charged ? money(o.income.charged.amount, o.income.charged.currency) : "?", "preu al mes"), card(num(o.income.paying.reduce((s, x) => s + x.n, 0)), "paguen"), o.income.paying.map((x) => card(money(x.amount, x.currency), "al mes, IVA i comissions inclosos")), card(num(o.income.paying.reduce((s, x) => s + x.leaving, 0)), "han cancel·lat"), card(num(o.income.paying.reduce((s, x) => s + x.late, 0)), "amb un pagament fallit"))
+      : el("p", { class: "hint" }, "No es ven: falten STRIPE_KEY i el preu del joc al .env del panell."),
     el("h2", {}, "Despesa"),
     el("div", { class: "cards" }, card(usd(o.spentToday), "avui"), card(o.ceiling == null ? "cap" : usd(o.ceiling), "sostre del dia"), card(usd(bars.reduce((s, d) => s + d.usd, 0)), `últims ${bars.length} dies amb despesa`)),
     ...(bars.length ? [el("div", { class: "bars" }, svg)] : []),
@@ -242,8 +250,9 @@ async function player(id) {
     p.entitlements.length ? table(["Origen", "Des de", "Fins a", ""], p.entitlements.map((e) => {
       const end = el("button", { class: "link" }, "Acaba-la ara");
       end.addEventListener("click", (ev) => confirm(`Vols acabar ara la subscripció de ${p.name}?`) && change(`/entitlements/${e.id}/end`, {}, "Acabada.")(ev));
-      return el("tr", {}, el("td", {}, e.source === "gift" ? "regal" : e.source), el("td", {}, date(e.starts)), el("td", {}, e.ends ? date(e.ends) : "sense final"), el("td", {}, live(e) && e.source === "gift" && end));
+      return el("tr", {}, el("td", {}, e.source === "gift" ? "regal" : e.source === "stripe" ? "pagada" : e.source), el("td", {}, date(e.starts)), el("td", {}, e.ends ? date(e.ends) : "sense final"), el("td", {}, live(e) && e.source === "gift" && end));
     })) : el("p", { class: "hint" }, "No n'ha tingut cap."),
+    p.subscription && el("p", {}, `${STATUS[p.subscription.status] ?? p.subscription.status} · ${money(p.subscription.amount, p.subscription.currency)} · ${p.subscription.cancels ? `s'acaba el ${date(p.subscription.cancels)}` : `període fins al ${date(p.subscription.periodEnd)}`} · `, el("a", { href: `https://dashboard.stripe.com/${p.test ? "test/" : ""}subscriptions/${p.subscription.id}`, target: "_blank", rel: "noreferrer" }, "a Stripe")),
     ...(p.subscriber ? [] : [el("div", { class: "row" }, months, "mesos (buit: sense final)", entitle)]),
     el("h3", {}, "Settings d'aquest jugador"),
     settingsForm(p.game, (b) => api(`${at}/settings`, b), "Només els que vulguis diferents."),

@@ -3,8 +3,10 @@ import path from "node:path";
 import express from "express";
 import { accountRoutes } from "./accountroutes.ts";
 import { adminRoutes } from "./adminroutes.ts";
-import { same } from "./gameauth.ts";
+import { fromGame, same } from "./gameauth.ts";
 import { serviceRoutes } from "./serviceroutes.ts";
+import { notice } from "./stripe.ts";
+import { heard } from "./subscriptions.ts";
 
 // The service: the accounts of the games (for the games' servers, with their keys) and the owner's panel (with a password).
 
@@ -23,6 +25,18 @@ export function app({ password, https = false }: { password: string; https?: boo
     if (https) res.setHeader("Strict-Transport-Security", "max-age=31536000");
     next();
   });
+  // Stripe's notices, that a game's server passes on as they came: the signature is of the very bytes.
+  a.post("/api/stripe", express.raw({ type: () => true, limit: "512kb" }), fromGame(async (_g, req, res) => {
+    const n = Buffer.isBuffer(req.body) ? notice(req.body, req.get("stripe-signature")) : null;
+    if (!n) return res.status(400).json({ error: "signature" });
+    try {
+      await heard(n);
+      res.json({ ok: true });
+    } catch (err) {
+      console.error(`[stripe] ${String(n.type)}:`, err instanceof Error ? err.message : err);
+      res.status(500).json({ error: "again" }); // Stripe tells it again later
+    }
+  }));
   a.use("/api", (_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
     next();
