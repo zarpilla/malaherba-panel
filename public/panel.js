@@ -120,10 +120,11 @@ async function overview() {
 /** Settings to be changed: the amounts in a grid, the rest in a list; those of its own marked; empty goes back to the grey number. */
 function settingsForm(g, send, hint) {
   const inputs = [];
+  const set = (t) => (t.classList.add("settings"), t);
   const field = (s) => {
     const own = s.key in g.own;
     if (s.type === "switch") {
-      const input = el("select", { id: `set-${s.key}`, class: own ? "own" : "", ariaLabel: s.label }, [["", `per defecte (${s.fallback ? "sí" : "no"})`], ["1", "sí"], ["0", "no"]].map(([value, label]) => el("option", { value, selected: value === (own ? String(g.own[s.key]) : "") }, label)));
+      const input = el("select", { id: `set-${s.key}`, class: own ? "own" : "", ariaLabel: s.label }, [["", `${s.fallback ? "sí" : "no"} (defecte)`], ["1", "sí"], ["0", "no"]].map(([value, label]) => el("option", { value, selected: value === (own ? String(g.own[s.key]) : "") }, label)));
       inputs.push({ key: s.key, input, was: input.value });
       return input;
     }
@@ -131,15 +132,17 @@ function settingsForm(g, send, hint) {
     inputs.push({ key: s.key, input, was: input.value });
     return input;
   };
+  // Always with the place of its unit, so that they all line up.
+  const withUnit = (input, unit = "") => el("span", { class: "field" }, input, el("small", { class: "hint" }, unit));
   const by = new Map(g.settings.map((s) => [s.key, s]));
   const amounts = g.plans.filter((p) => g.kinds.some((k) => by.has(`${p}.${k.id}`)));
-  const grid = amounts.length && table(["", ...g.kinds.map((k) => ({ num: k.label }))], amounts.map((p) => el("tr", {}, el("th", { scope: "row" }, PLANS[p]), g.kinds.map((k) => {
+  const grid = amounts.length && set(table(["", ...g.kinds.map((k) => ({ num: k.label }))], amounts.map((p) => el("tr", {}, el("th", { scope: "row" }, PLANS[p]), g.kinds.map((k) => {
     const s = by.get(`${p}.${k.id}`);
-    return el("td", { class: "num" }, s && field(s), p === "subscriber" && el("small", { class: "hint" }, k.subscriberPer === "day" ? " /dia" : " /mes"));
-  }))));
+    return el("td", { class: "num" }, s && withUnit(field(s), p !== "subscriber" ? "" : k.subscriberPer === "day" ? "/dia" : "/mes"));
+  })))));
   const inGrid = new Set(amounts.flatMap((p) => g.kinds.map((k) => `${p}.${k.id}`)));
   const rest = g.settings.filter((s) => !inGrid.has(s.key));
-  const list = rest.length && table(["Setting", { num: "Valor" }], rest.map((s) => el("tr", {}, el("td", {}, el("label", { htmlFor: `set-${s.key}` }, s.label), s.hint && el("div", { class: "hint" }, s.hint)), el("td", { class: "num" }, field(s), s.unit && el("small", { class: "hint" }, ` ${s.unit}`)))));
+  const list = rest.length && set(table(["Setting", { num: "Valor" }], rest.map((s) => el("tr", {}, el("td", {}, el("label", { htmlFor: `set-${s.key}` }, s.label), s.hint && el("div", { class: "hint" }, s.hint)), el("td", { class: "num" }, withUnit(field(s), s.unit))))));
   const save = el("button", {}, "Desa");
   save.addEventListener("click", doing(async () => {
     const body = {};
