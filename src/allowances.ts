@@ -3,7 +3,7 @@ import { emailOf, mailboxOf, onForget } from "./accounts.ts";
 import { db, together } from "./db.ts";
 import type { Game, Plan } from "./games.ts";
 import { networkOf } from "./network.ts";
-import { setting } from "./settings.ts";
+import { limitsOf, setting } from "./settings.ts";
 import { keyed } from "./secret.ts";
 
 // What each player has left of each game: in VERBA, orders (1 for each call to the
@@ -83,6 +83,16 @@ export function forgetTakes() {
   const before = new Date(Date.now() - 2 * 86_400_000).toISOString();
   db.prepare("DELETE FROM takes WHERE at < ?").run(before);
   db.prepare("DELETE FROM network_use WHERE day < ?").run(before.slice(0, 10));
+}
+
+/** The plan a player is in, in a game. */
+export const planOf = (game: Game, playerId: string): Plan => (allowancesOf(game).isSubscriber(playerId) ? "subscriber" : emailOf(playerId) ? "email" : "demo");
+
+/** Their plan, what it lets them have, and the next one's. */
+export function standing(game: Game, playerId: string) {
+  const plan = planOf(game, playerId);
+  const next = plan === "demo" ? "email" : plan === "email" ? "subscriber" : null;
+  return { plan, limits: limitsOf(game, plan, playerId), next: next && { plan: next, limits: limitsOf(game, next, playerId) } };
 }
 
 /** The allowances of a game. */

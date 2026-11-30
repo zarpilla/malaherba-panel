@@ -1,6 +1,6 @@
 import { onForget } from "./accounts.ts";
 import { db } from "./db.ts";
-import type { Game, Setting } from "./games.ts";
+import { PLANS, type Game, type Plan, type Setting } from "./games.ts";
 
 // The numbers the owner sets, of each game: for everyone (no player), and a player's own.
 
@@ -29,8 +29,13 @@ export function setting(game: Game, key: string, playerId?: string | null): numb
   return (playerId && s.perPlayer ? of(playerId) : undefined) ?? of(EVERYONE) ?? s.builtIn;
 }
 
-/** Those the game's server works with itself (not the amounts, that are spent here). */
+/** What a plan lets a player have, with the player's own settings; null: no limit. */
+export function limitsOf(game: Game, plan: Plan, playerId?: string): Record<string, number | null> {
+  return Object.fromEntries(game.limits.map((l) => [l.id, setting(game, `limit.${plan}.${l.id}`, playerId)]));
+}
+
+/** Those the game's server works with itself (not the amounts, that are spent here, nor the limits, that come with the player). */
 export function forTheGame(game: Game, playerId?: string): Record<string, number | null> {
-  const amounts = new Set(game.kinds.flatMap((k) => ["demo", "email", "subscriber"].map((p) => `${p}.${k.id}`)));
-  return Object.fromEntries(game.settings.filter((s) => !amounts.has(s.key) && (!playerId || s.perPlayer)).map((s) => [s.key, setting(game, s.key, playerId)]));
+  const amounts = new Set(game.kinds.flatMap((k) => PLANS.map((p) => `${p}.${k.id}`)));
+  return Object.fromEntries(game.settings.filter((s) => !amounts.has(s.key) && !s.key.startsWith("limit.") && (!playerId || s.perPlayer)).map((s) => [s.key, setting(game, s.key, playerId)]));
 }

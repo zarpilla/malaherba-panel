@@ -95,3 +95,4 @@ button:disabled { opacity: .45; cursor: default; }
 #toast.on { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
 @media (max-width: 560px) { h2 { font-size: 1.5rem; } th, td { padding: 8px 10px; } input[type="number"], .field input[type="number"] { width: 108px; } .field select { width: 108px; padding: 0 4px; font-size: .85rem; } .settings { --unit: 3.4rem; } .settings th.num { padding-right: calc(10px + 8px + var(--unit)); } }
+@media (min-width: 900px) { .settings table { table-layout: fixed; } } /* the grids, one under the other, with the same columns */

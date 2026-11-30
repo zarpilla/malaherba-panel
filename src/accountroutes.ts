@@ -1,6 +1,6 @@
 import express from "express";
 import { anonymousPlayer, cleanEmail, closeSession, confirmEmail, deleteAccount, emailOf, everythingOf, isAnonymous, namedPlayer, newCode, renamePlayer, setNews, takeCode, throwaway, wantsNews, type Player } from "./accounts.ts";
-import { allowancesOf, grantsOf, isPaying } from "./allowances.ts";
+import { allowancesOf, grantsOf, isPaying, standing } from "./allowances.ts";
 import { bearer, clientIp, playerIp, fromGame, fromPlayer } from "./gameauth.ts";
 import type { Game } from "./games.ts";
 import { newHandoff, takeHandoff } from "./handoff.ts";
@@ -18,7 +18,7 @@ function offer(player: Player, game: Game) {
 
 export function accountOf(player: Player, game: Game, ip?: string) {
   const a = allowancesOf(game);
-  return { id: player.id, name: player.name, anonymous: isAnonymous(player.id), email: emailOf(player.id), news: wantsNews(player.id), mail: mailEnabled(), subscriber: a.isSubscriber(player.id), left: a.left(player.id, ip), offer: offer(player, game) };
+  return { id: player.id, name: player.name, anonymous: isAnonymous(player.id), email: emailOf(player.id), news: wantsNews(player.id), mail: mailEnabled(), subscriber: a.isSubscriber(player.id), left: a.left(player.id, ip), offer: offer(player, game), ...standing(game, player.id), forgetDays: game.settings.some((s) => s.key === "forgetDays") ? setting(game, "forgetDays") : null };
 }
 /** A name as it is kept, or null. (The game has said before whether it likes it.) */
 const cleanName = (raw: unknown) => {

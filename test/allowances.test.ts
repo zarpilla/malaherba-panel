@@ -66,7 +66,7 @@ test("a subscriber: so much a month, that does not add up; drawings by the day",
 
 test("several games: nothing of one is the other's", () => {
   const kinds = [{ id: "hints", label: "Pistes", subscriberPer: "day" as const }];
-  const other = { id: "other", name: "Other", color: "#ffffff", kinds, settings: [...amountSettings(kinds, { demo: { hints: 2 }, email: { hints: 3 }, subscriber: { hints: 9 } }), COUNTED] };
+  const other = { id: "other", name: "Other", color: "#ffffff", kinds, limits: [], settings: [...amountSettings(kinds, { demo: { hints: 2 }, email: { hints: 3 }, subscriber: { hints: 9 } }), COUNTED] };
   const o = al.allowancesOf(other);
   const p = acc.anonymousPlayer().player;
   acc.confirmEmail(p, "two@example.com");
@@ -144,4 +144,20 @@ test("the demo without an email is its network's: clearing the browser gives no 
   setSetting(VERBA, "network.orders", 0);
   assert.equal(v.left(acc.anonymousPlayer().player.id, "9.9.9.9", at)!.orders, 0);
   setSetting(VERBA, "network.orders", null);
+});
+
+test("limits: those of the plan, and a player's own", async () => {
+  const p = (await s.post("/account/new")).body;
+  const who = async () => (await s.post("/service/whois", { token: p.token })).body.player.standing;
+  assert.deepEqual(await who(), { plan: "demo", limits: { cities: 1, side: 80, era: 3 }, next: { plan: "email", limits: { cities: 10, side: 150, era: 8 } } });
+  acc.confirmEmail(p, "limits@example.com");
+  assert.equal((await who()).plan, "email");
+  assert.equal((await s.get("/account", p.token)).body.limits.cities, 10);
+  setSetting(VERBA, "limit.email.cities", 3, p.id);
+  assert.equal((await who()).limits.cities, 3);
+  v.entitle(p.id, "gift");
+  assert.deepEqual(await who(), { plan: "subscriber", limits: { cities: 500, side: 240, era: 8 }, next: null });
+  assert.deepEqual((await s.post("/service/plans", { players: [p.id, "nobody"] })).body.plans, { [p.id]: "subscriber", nobody: null });
+  assert.equal((await s.post("/service/plans", { players: [1] })).status, 400);
+  assert.ok(!Object.keys((await s.get("/service/settings")).body.settings).some((k) => k.startsWith("limit.")));
 });

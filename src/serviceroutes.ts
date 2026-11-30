@@ -1,6 +1,6 @@
 import express from "express";
 import { adopt, playerOfSession, type Player } from "./accounts.ts";
-import { allowancesOf } from "./allowances.ts";
+import { allowancesOf, planOf, standing } from "./allowances.ts";
 import { db } from "./db.ts";
 import { eventsAfter } from "./events.ts";
 import { fromGame, playerIp } from "./gameauth.ts";
@@ -12,7 +12,7 @@ import { addSpend } from "./spend.ts";
 
 export const serviceRoutes = express.Router();
 
-const aboutPlayer = (g: Game, p: Player) => ({ ...p, subscriber: allowancesOf(g).isSubscriber(p.id), settings: forTheGame(g, p.id) });
+const aboutPlayer = (g: Game, p: Player) => ({ ...p, subscriber: allowancesOf(g).isSubscriber(p.id), settings: forTheGame(g, p.id), standing: standing(g, p.id) });
 
 /** Who a token signs as, or null. */
 serviceRoutes.post("/whois", fromGame((g, req, res) => {
@@ -56,6 +56,14 @@ serviceRoutes.post("/spend", fromGame((g, req, res) => {
   if (typeof id !== "string" || !ID.test(id) || !Array.isArray(entries) || entries.length > 2000 || !entries.every(good)) return res.status(400).json({ error: "bad spend" });
   addSpend(g, id, entries);
   res.json({ ok: true });
+}));
+
+/** The plan each of these players is in; null, one that is not known here. */
+serviceRoutes.post("/plans", fromGame((g, req, res) => {
+  const ids = req.body?.players as unknown;
+  if (!Array.isArray(ids) || ids.length > 1000 || !ids.every((x) => typeof x === "string")) return res.status(400).json({ error: "bad players" });
+  const known = db.prepare("SELECT 1 FROM players WHERE id = ?");
+  res.json({ plans: Object.fromEntries(ids.map((id: string) => [id, known.get(id) ? planOf(g, id) : null])) });
 }));
 
 serviceRoutes.get("/settings", fromGame((g, _req, res) => res.json({ settings: forTheGame(g) })));

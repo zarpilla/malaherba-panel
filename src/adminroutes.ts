@@ -46,8 +46,9 @@ const described = (g: Game) => ({
   name: g.name,
   color: g.color,
   kinds: g.kinds,
+  limits: g.limits,
   plans: PLANS,
-  settings: g.settings.map((s) => ({ key: s.key, label: s.label, hint: s.hint, unit: s.unit, max: s.max, integer: s.integer, type: s.type, perPlayer: s.perPlayer, fallback: s.builtIn })),
+  settings: g.settings.map((s) => ({ key: s.key, label: s.label, hint: s.hint, unit: s.unit, max: s.max, integer: s.integer, type: s.type, options: s.options, perPlayer: s.perPlayer, fallback: s.builtIn })),
   own: ownSettings(g),
 });
 
