@@ -173,8 +173,14 @@ export async function checked(g: Game, p: Player, sessionId: string): Promise<"p
 export async function portal(p: Player, back: string, locale?: unknown): Promise<{ url: string } | { error: string }> {
   const row = db.prepare("SELECT customer FROM customers WHERE player_id = ?").get(p.id) as { customer: string } | undefined;
   if (!row) return { error: "billing.none" };
-  const s = await stripe("POST", "/billing_portal/sessions", { customer: row.customer, return_url: back, locale: pageLocale(locale) });
+  const s = await stripe("POST", "/billing_portal/sessions", { customer: row.customer, return_url: `${back}?lang=${langOf(locale)}&billing=1`, locale: pageLocale(locale) });
   return { url: String(s.url) };
+}
+
+/** Back from that page: Stripe is asked how the player's own are now. */
+export async function refresh(g: Game, playerId: string): Promise<void> {
+  const rows = db.prepare(`SELECT id FROM subscriptions WHERE game = ? AND player_id = ? AND ${LIVE}`).all(g.id, playerId) as { id: string }[];
+  for (const { id } of rows) await sync(id);
 }
 
 // --- What Stripe says --------------------------------------------------------------------------------
@@ -213,7 +219,7 @@ export async function sync(id: string): Promise<void> {
   const playerId = String(s.metadata?.player ?? "");
   if (!game) return; // not one of ours
   if (!db.prepare("SELECT 1 FROM players WHERE id = ?").get(playerId)) {
-    if (["active", "trialing", "past_due"].includes(String(s.status)) && !s.cancel_at_period_end) console.error(`[stripe] ${id} is of a player who is no more, and still charges: cancel it in Stripe`);
+    if (["active", "trialing", "past_due"].includes(String(s.status)) && !s.cancel_at && !s.cancel_at_period_end) console.error(`[stripe] ${id} is of a player who is no more, and still charges: cancel it in Stripe`);
     return;
   }
   const item = s.items?.data?.[0];
