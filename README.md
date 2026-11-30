@@ -32,4 +32,4 @@ VERBA's client of all this is `game/server/src/panel.ts`.
 
 ## On the server
 
-`deploy/`: `compose.yaml`, `.env.example` and `publish.sh`. How it all goes together is in the game's `deploy/README.md`.
+`deploy/`: `compose.yaml` and `.env.example`. The image is made and uploaded by `.github/workflows/image.yml`. How it all goes together is in the game's `deploy/README.md`.

@@ -1,0 +1,71 @@
+# Every push to main: the tests, the image, the image started to see that it answers, and Docker Hub (tags: the commit, and
+# latest). The variable DOCKERHUB_USERNAME and the secret DOCKERHUB_TOKEN are of the repo; without the variable nothing is
+# uploaded. The server is not touched: see deploy/README.md.
+name: image
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DOCKERHUB_USERNAME != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: built:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Does it start?
+        run: |
+          docker run -d --name built --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /data:uid=1000,gid=1000 -p 127.0.0.1:9000:8790 -e PANEL_PASSWORD=only-for-this-test built:test
+          for _ in $(seq 30); do curl -fsS http://127.0.0.1:9000/ > /dev/null && ok=1 && break; sleep 1; done
+          docker logs built
+          [ "${ok:-}" = 1 ]
+      - name: Sign in to Docker Hub
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Upload
+        if: env.PUBLISH == 'true'
+        env:
+          IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/malaherba-panel
+        run: |
+          for tag in "${GITHUB_SHA::7}" latest; do
+            docker tag built:test "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+          echo "\`IMAGE=$IMAGE:${GITHUB_SHA::7}\`" >> "$GITHUB_STEP_SUMMARY"

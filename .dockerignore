@@ -3,5 +3,6 @@ data
 .env*
 .git
 test
-deploy
 *.md
+.github
+deploy
