@@ -25,5 +25,7 @@ export const fromPlayer = (f: (player: Player, game: Game, req: Request, res: Re
     if (!player) return void res.status(401).json({ error: "player.unknown" });
     await f(player, g, req, res);
   });
-/** The player's address, as the game's server saw it. */
-export const clientIp = (req: Request) => req.get("x-client-ip") ?? req.ip;
+/** The player's address, as the game's server saw it; undefined when it asks for no player in front of it. */
+export const playerIp = (req: Request) => req.get("x-client-ip");
+/** The same, or the address of whoever asks. */
+export const clientIp = (req: Request) => playerIp(req) ?? req.ip;

@@ -1,7 +1,7 @@
 import express from "express";
 import { anonymousPlayer, cleanEmail, closeSession, confirmEmail, deleteAccount, emailOf, everythingOf, isAnonymous, namedPlayer, newCode, renamePlayer, setNews, takeCode, throwaway, wantsNews, type Player } from "./accounts.ts";
 import { allowancesOf, grantsOf, isPaying } from "./allowances.ts";
-import { bearer, clientIp, fromGame, fromPlayer } from "./gameauth.ts";
+import { bearer, clientIp, playerIp, fromGame, fromPlayer } from "./gameauth.ts";
 import type { Game } from "./games.ts";
 import { newHandoff, takeHandoff } from "./handoff.ts";
 import { ipAllows } from "./limits.ts";
@@ -16,9 +16,9 @@ function offer(player: Player, game: Game) {
   return Object.fromEntries(game.kinds.map((k) => [k.id, setting(game, `email.${k.id}`, player.id) ?? 0]));
 }
 
-export function accountOf(player: Player, game: Game) {
+export function accountOf(player: Player, game: Game, ip?: string) {
   const a = allowancesOf(game);
-  return { id: player.id, name: player.name, anonymous: isAnonymous(player.id), email: emailOf(player.id), news: wantsNews(player.id), mail: mailEnabled(), subscriber: a.isSubscriber(player.id), left: a.left(player.id), offer: offer(player, game) };
+  return { id: player.id, name: player.name, anonymous: isAnonymous(player.id), email: emailOf(player.id), news: wantsNews(player.id), mail: mailEnabled(), subscriber: a.isSubscriber(player.id), left: a.left(player.id, ip), offer: offer(player, game) };
 }
 /** A name as it is kept, or null. (The game has said before whether it likes it.) */
 const cleanName = (raw: unknown) => {
@@ -45,13 +45,13 @@ accountRoutes.post("/new", fromGame((_g, req, res) => {
   res.status(201).json({ ...made.player, anonymous: false, token: made.token });
 }));
 
-accountRoutes.get("/", fromPlayer((player, g, _req, res) => res.json(accountOf(player, g))));
+accountRoutes.get("/", fromPlayer((player, g, req, res) => res.json(accountOf(player, g, playerIp(req)))));
 
 accountRoutes.post("/name", fromPlayer((player, g, req, res) => {
   const name = cleanName(req.body?.name);
   if (!name) return res.status(400).json({ error: "player.nameLength" });
   if (!renamePlayer(player.id, name)) return res.status(409).json({ error: "player.nameTaken" });
-  res.json(accountOf({ ...player, name }, g));
+  res.json(accountOf({ ...player, name }, g, playerIp(req)));
 }));
 
 /** Sends a code to an address. The answer is the same whether anyone has it or not. */
@@ -72,7 +72,7 @@ accountRoutes.post("/email/confirm", fromPlayer((player, g, req, res) => {
   if (!ipAllows(clientIp(req), "tries")) return res.status(429).json({ error: "account.tooMany" });
   if (!email || !takeCode(email, player.id, "signin", digits(req.body?.code))) return res.status(400).json({ error: "account.badCode" });
   const out = confirmEmail(player, email);
-  res.json({ ...accountOf(out.player, g), ...(out.token ? { token: out.token } : {}), merged: out.merged });
+  res.json({ ...accountOf(out.player, g, playerIp(req)), ...(out.token ? { token: out.token } : {}), merged: out.merged });
 }));
 
 accountRoutes.post("/signout", fromPlayer((_player, _g, req, res) => {
@@ -100,7 +100,7 @@ accountRoutes.post("/handoff/take", fromGame((_g, req, res) => {
 accountRoutes.post("/news", fromPlayer((player, g, req, res) => {
   if (req.body?.on === true && !emailOf(player.id)) return res.status(400).json({ error: "account.noEmail" });
   setNews(player.id, req.body?.on === true);
-  res.json(accountOf(player, g));
+  res.json(accountOf(player, g, playerIp(req)));
 }));
 
 /** Everything kept here about the player. (The game adds its own.) */

@@ -52,15 +52,15 @@ test("a subscriber: so much a month, that does not add up; drawings by the day",
   const p = acc.anonymousPlayer().player;
   const id = v.entitle(p.id, "gift", "2027-01-31T10:00:00.000Z");
   const at = "2027-02-10T10:00:00.000Z";
-  assert.deepEqual(v.left(p.id, at), { orders: 1510, voice: 600, drawings: 3 });
-  assert.ok(v.take(randomUUID(), p.id, "orders", at));
-  assert.equal(v.left(p.id, "2027-02-28T10:00:00.000Z")!.orders, 1510, "a new month");
-  for (let i = 0; i < 3; i++) assert.ok(v.take(randomUUID(), p.id, "drawings", at));
-  assert.equal(v.take(randomUUID(), p.id, "drawings", at), false);
-  assert.equal(v.left(p.id, "2027-02-11T00:00:00.000Z")!.drawings, 3);
+  assert.deepEqual(v.left(p.id, undefined, at), { orders: 1510, voice: 600, drawings: 3 });
+  assert.ok(v.take(randomUUID(), p.id, "orders", undefined, at));
+  assert.equal(v.left(p.id, undefined, "2027-02-28T10:00:00.000Z")!.orders, 1510, "a new month");
+  for (let i = 0; i < 3; i++) assert.ok(v.take(randomUUID(), p.id, "drawings", undefined, at));
+  assert.equal(v.take(randomUUID(), p.id, "drawings", undefined, at), false);
+  assert.equal(v.left(p.id, undefined, "2027-02-11T00:00:00.000Z")!.drawings, 3);
   al.endEntitlement(id, "2027-04-02T00:00:00.000Z");
   assert.equal(v.isSubscriber(p.id, "2027-04-01T00:00:00.000Z"), true);
-  assert.equal(v.left(p.id, "2027-04-02T00:00:00.000Z")!.orders, 10);
+  assert.equal(v.left(p.id, undefined, "2027-04-02T00:00:00.000Z")!.orders, 10);
   assert.equal(al.isPaying(p.id, at), false, "a gift is not paid for");
 });
 
@@ -103,4 +103,45 @@ test("as the game's server asks for it", async () => {
   setSetting(VERBA, "dictationPlayer", 60, player);
   assert.equal((await s.get("/service/settings")).body.settings.dictationPlayer, 900);
   assert.ok(!("demo.orders" in (await s.get("/service/settings")).body.settings));
+});
+
+test("the demo without an email is its network's: clearing the browser gives no more", () => {
+  setSetting(VERBA, "network.orders", 12);
+  const at = "2027-05-01T10:00:00.000Z";
+  const [a, b, c] = [1, 2, 3].map(() => acc.anonymousPlayer().player);
+  const take = (p: { id: string }, ip: string, id = randomUUID(), when = at) => v.take(id, p.id, "orders", ip, when);
+  for (let i = 0; i < 10; i++) assert.ok(take(a, "7.7.7.7"));
+  assert.equal(v.left(b.id, "7.7.7.7", at)!.orders, 2, "another player, the same network");
+  assert.equal(v.left(b.id, "8.8.8.8", at)!.orders, 10);
+  const last = randomUUID();
+  assert.ok(take(b, "7.7.7.7"));
+  assert.ok(take(b, "::ffff:7.7.7.7", last));
+  assert.equal(take(b, "7.7.7.7"), false);
+  assert.equal(v.left(b.id, "7.7.7.7", at)!.orders, 0);
+  // What fails comes back to both, once.
+  v.giveBack(last);
+  v.giveBack(last);
+  assert.equal(v.left(b.id, "7.7.7.7", at)!.orders, 1);
+  assert.ok(take(b, "7.7.7.7"));
+  // Another network, another day, an email, something given by hand, a subscriber: not limited by it.
+  assert.ok(take(b, "8.8.8.8"));
+  assert.ok(take(b, "7.7.7.7", randomUUID(), "2027-05-02T10:00:00.000Z"));
+  assert.equal(take(c, "7.7.7.7"), false);
+  v.giveExtra(c.id, "orders", 1);
+  assert.equal(v.left(c.id, "7.7.7.7", at)!.orders, 1);
+  assert.ok(take(c, "7.7.7.7"));
+  assert.equal(take(c, "7.7.7.7"), false);
+  acc.confirmEmail(c, "network@example.com");
+  assert.ok(take(c, "7.7.7.7"));
+  const d = acc.anonymousPlayer().player;
+  v.entitle(d.id, "gift", at);
+  assert.ok(take(d, "7.7.7.7"));
+  // An IPv6 home is one network; none told, none counted.
+  const e = acc.anonymousPlayer().player;
+  for (let i = 0; i < 10; i++) assert.ok(take(e, `2001:db8:9:9::${i + 1}`));
+  assert.equal(v.left(b.id, "2001:db8:9:9:abcd::1", at)!.orders, 2);
+  assert.equal(v.left(b.id, undefined, at)!.orders > 2, true);
+  setSetting(VERBA, "network.orders", 0);
+  assert.equal(v.left(acc.anonymousPlayer().player.id, "9.9.9.9", at)!.orders, 0);
+  setSetting(VERBA, "network.orders", null);
 });

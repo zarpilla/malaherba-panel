@@ -3,7 +3,7 @@ import { adopt, playerOfSession, type Player } from "./accounts.ts";
 import { allowancesOf } from "./allowances.ts";
 import { db } from "./db.ts";
 import { eventsAfter } from "./events.ts";
-import { fromGame } from "./gameauth.ts";
+import { fromGame, playerIp } from "./gameauth.ts";
 import type { Game } from "./games.ts";
 import { forTheGame } from "./settings.ts";
 import { addSpend } from "./spend.ts";
@@ -34,7 +34,7 @@ serviceRoutes.post("/take", fromGame((g, req, res) => {
   if (typeof id !== "string" || !ID.test(id) || !g.kinds.some((k) => k.id === kind)) return res.status(400).json({ error: "bad take" });
   if (typeof player !== "string" || !db.prepare("SELECT 1 FROM players WHERE id = ?").get(player)) return res.status(404).json({ error: "no such player" });
   const a = allowancesOf(g);
-  res.json({ taken: a.take(id, player, kind as string), left: a.left(player), subscriber: a.isSubscriber(player) });
+  res.json({ taken: a.take(id, player, kind as string, playerIp(req)), left: a.left(player, playerIp(req)), subscriber: a.isSubscriber(player) });
 }));
 serviceRoutes.post("/giveback", fromGame((g, req, res) => {
   const id = req.body?.id;
@@ -46,7 +46,7 @@ serviceRoutes.post("/giveback", fromGame((g, req, res) => {
 serviceRoutes.get("/left/:player", fromGame((g, req, res) => {
   const player = String(req.params.player);
   if (!db.prepare("SELECT 1 FROM players WHERE id = ?").get(player)) return res.status(404).json({ error: "no such player" });
-  res.json({ left: allowancesOf(g).left(player) });
+  res.json({ left: allowancesOf(g).left(player, playerIp(req)) });
 }));
 
 serviceRoutes.post("/spend", fromGame((g, req, res) => {
