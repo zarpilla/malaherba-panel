@@ -139,5 +139,9 @@ test("limits for each address, the player's and not the game's", async () => {
   assert.equal((await send("1.1.1.1", 1)).status, 200);
   assert.equal((await send("1.1.1.1", 2)).status, 429);
   assert.equal((await send("2.2.2.2", 3)).status, 200);
+  assert.equal((await send("::ffff:2.2.2.2", 4)).status, 429, "the same one, in IPv6");
+  assert.equal((await send("2001:db8:1:2::1", 5)).status, 200);
+  assert.equal((await send("2001:db8:1:2:ffff:1:2:3", 6)).status, 429, "the same network");
+  assert.equal((await send("2001:db8:1:3::1", 7)).status, 200);
   delete process.env.IP_EMAILS_DAY;
 });

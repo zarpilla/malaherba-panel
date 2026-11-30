@@ -1,7 +1,8 @@
 import { db } from "./db.ts";
+import { networkOf } from "./network.ts";
 import { keyed } from "./secret.ts";
 
-// How many of each an address may do a day: in production even when not set, in development only when it is. Addresses are
+// How many of each a network may do a day: in production even when not set, in development only when it is. Networks are
 // kept hashed, and for a day.
 
 db.exec("CREATE TABLE IF NOT EXISTS ip_use (day TEXT NOT NULL, ip TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, ip, kind))");
@@ -13,5 +14,5 @@ export function ipAllows(ip: string | undefined, kind: keyof typeof LIMITS): boo
   if (limit === null) return true;
   const day = new Date().toISOString().slice(0, 10);
   db.prepare("DELETE FROM ip_use WHERE day < ?").run(day);
-  return db.prepare("INSERT INTO ip_use (day, ip, kind, n) SELECT ?, ?, ?, 1 WHERE ? > 0 ON CONFLICT (day, ip, kind) DO UPDATE SET n = n + 1 WHERE n < ?").run(day, keyed("ip", `${day} ${ip ?? ""}`).slice(0, 24), kind, limit, limit).changes > 0;
+  return db.prepare("INSERT INTO ip_use (day, ip, kind, n) SELECT ?, ?, ?, 1 WHERE ? > 0 ON CONFLICT (day, ip, kind) DO UPDATE SET n = n + 1 WHERE n < ?").run(day, keyed("ip", `${day} ${networkOf(ip)}`).slice(0, 24), kind, limit, limit).changes > 0;
 }
