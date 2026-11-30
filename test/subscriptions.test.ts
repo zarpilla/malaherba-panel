@@ -66,7 +66,7 @@ test("paying: Stripe's page, with what it has to have", async () => {
   assert.ok(!("automatic_tax" in asked.body), "not with Managed Payments");
   assert.equal(asked.body.customer_email, p.email);
   assert.equal(asked.body.line_items[0].price, "price_verba");
-  assert.equal(asked.body.success_url, `${BACK}?paid={CHECKOUT_SESSION_ID}`);
+  assert.equal(asked.body.success_url, `${BACK}?lang=ca&paid={CHECKOUT_SESSION_ID}`);
   assert.deepEqual({ ...asked.body.subscription_data.metadata }, { game: "verba", player: p.id });
   const a = await account(p);
   assert.deepEqual(a.billing.price, { amount: 800, currency: "eur", interval: "month" });

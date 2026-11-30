@@ -114,8 +114,9 @@ export const backUrl = (raw: unknown): string | null => {
   return u.protocol === "https:" || (u.protocol === "http:" && local) ? `${u.origin}${u.pathname}` : null;
 };
 const LOCALES = ["en", "ca", "es"];
+const langOf = (raw: unknown) => LOCALES.find((l) => l === String(raw ?? "").split("-")[0]) ?? "en";
 /** (Stripe's page has no Catalan.) */
-const pageLocale = (raw: unknown) => ({ en: "en", ca: "es", es: "es" })[LOCALES.find((l) => l === String(raw ?? "").split("-")[0]) ?? "en"];
+const pageLocale = (raw: unknown) => ({ en: "en", ca: "es", es: "es" })[langOf(raw)];
 
 /** Stripe's page to pay on. `error`: why not. */
 export async function checkout(g: Game, p: Player, back: string, locale?: unknown): Promise<{ url: string } | { error: string }> {
@@ -142,8 +143,8 @@ export async function checkout(g: Game, p: Player, back: string, locale?: unknow
       subscription_data: { metadata: { game: g.id, player: p.id } },
       ...(managed() ? { managed_payments: { enabled: true } } : { automatic_tax: { enabled: process.env.STRIPE_TAX === "1" } }),
       locale: pageLocale(locale),
-      success_url: `${back}?paid={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${back}?paid=no`,
+      success_url: `${back}?lang=${langOf(locale)}&paid={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${back}?lang=${langOf(locale)}&paid=no`,
     },
     randomUUID(),
   );

@@ -33,3 +33,21 @@ VERBA's client of all this is `game/server/src/panel.ts`.
 ## On the server
 
 `deploy/`: `compose.yaml` and `.env.example`. The image is made and uploaded by `.github/workflows/image.yml`. How it all goes together is in the game's `deploy/README.md`.
+
+## Selling a subscription (Stripe)
+
+Stripe is the one that knows: each notice only makes the panel ask it how the subscription is now, and there is a round every
+hour for the notices that never came. No card ever comes here. The price lives in Stripe and the game shows it.
+
+1. In Stripe, in test mode: turn on Managed Payments (Settings), and make a product with the tax code `txcd_10201004` (video
+   games, streamed, subscription) and a monthly price with its taxes included. Its id (`price_...`) is `STRIPE_PRICE_<ID>`.
+2. The secret key (`sk_test_...`) is `STRIPE_KEY`.
+3. A webhook to `https://<the game>/api/stripe` (the game's server passes it on; the panel stays closed to the world), with
+   `checkout.session.*`, `customer.subscription.*`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded` and
+   `charge.dispute.created`. Its secret (`whsec_...`) is `STRIPE_WEBHOOK_SECRET`.
+4. Turn on the customer portal (Settings, Billing), with cancelling at the end of the period.
+5. Pay with 4242 4242 4242 4242. On one's own machine, with no address for the webhook:
+   `stripe listen --forward-to localhost:8787/api/stripe`; without it, coming back from paying and the hourly round do.
+
+A subscription lasts until the end of what is paid when it is cancelled; when a payment fails, 3 days of the unpaid month; when
+the money of the month goes back (a whole refund, a dispute) it is over, and cancelled in Stripe.

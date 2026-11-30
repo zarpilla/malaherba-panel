@@ -116,7 +116,7 @@ async function overview() {
     o.income.sells && !o.income.webhook && el("div", { class: "note" }, "Falta STRIPE_WEBHOOK_SECRET al .env del panell: els avisos de Stripe no s'accepten."),
     o.income.sells && o.income.test && el("div", { class: "note" }, "Stripe és en mode de prova: ningú no paga de debò."),
     o.income.sells
-      ? el("div", { class: "cards" }, card(o.income.charged ? money(o.income.charged.amount, o.income.charged.currency) : "?", "preu al mes"), card(num(o.income.paying.reduce((s, x) => s + x.n, 0)), "paguen"), o.income.paying.map((x) => card(money(x.amount, x.currency), "al mes, abans d'IVA i comissions")), card(num(o.income.paying.reduce((s, x) => s + x.leaving, 0)), "han cancel·lat"), card(num(o.income.paying.reduce((s, x) => s + x.late, 0)), "amb un pagament fallit"))
+      ? el("div", { class: "cards" }, card(o.income.charged ? money(o.income.charged.amount, o.income.charged.currency) : "?", "preu al mes"), card(num(o.income.paying.reduce((s, x) => s + x.n, 0)), "paguen"), o.income.paying.map((x) => card(money(x.amount, x.currency), "al mes, IVA i comissions inclosos")), card(num(o.income.paying.reduce((s, x) => s + x.leaving, 0)), "han cancel·lat"), card(num(o.income.paying.reduce((s, x) => s + x.late, 0)), "amb un pagament fallit"))
       : el("p", { class: "hint" }, "No es ven: falten STRIPE_KEY i el preu del joc al .env del panell."),
     el("h2", {}, "Despesa"),
     el("div", { class: "cards" }, card(usd(o.spentToday), "avui"), card(o.ceiling == null ? "cap" : usd(o.ceiling), "sostre del dia"), card(usd(bars.reduce((s, d) => s + d.usd, 0)), `últims ${bars.length} dies amb despesa`)),
