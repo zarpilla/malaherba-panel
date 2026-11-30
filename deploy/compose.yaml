@@ -1,0 +1,26 @@
+# On the server: this file and a .env (from .env.example, with permissions 600). The games join its network.
+name: panel
+services:
+  panel:
+    image: ${IMAGE:?IMAGE is missing in .env}
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    volumes: ["./data:/data"]
+    ports: ["127.0.0.1:8790:8790"] # only this machine: the owner comes through SSH
+    networks:
+      malaherba:
+        aliases: [panel]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+networks:
+  malaherba:
+    name: malaherba
