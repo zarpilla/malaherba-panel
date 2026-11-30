@@ -44,6 +44,7 @@ const inGame = (f: (g: Game, req: express.Request, res: express.Response) => unk
 const described = (g: Game) => ({
   id: g.id,
   name: g.name,
+  color: g.color,
   kinds: g.kinds,
   plans: PLANS,
   settings: g.settings.map((s) => ({ key: s.key, label: s.label, hint: s.hint, unit: s.unit, max: s.max, integer: s.integer, type: s.type, perPlayer: s.perPlayer, fallback: s.builtIn })),

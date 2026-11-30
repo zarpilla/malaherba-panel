@@ -31,6 +31,8 @@ export interface Setting {
 export interface Game {
   id: string;
   name: string;
+  /** Its colour on the studio's site: the panel takes it on the game's pages. */
+  color: string;
   kinds: Kind[];
   settings: Setting[];
 }
@@ -55,6 +57,7 @@ export const GAMES: Game[] = [
   {
     id: "verba",
     name: "VERBA",
+    color: "#b79be8",
     kinds: VERBA_KINDS,
     settings: [
       ...amountSettings(VERBA_KINDS, { demo: { orders: 10, voice: 0, drawings: 0 }, email: { orders: 30, voice: 20, drawings: 3 }, subscriber: { orders: 1500, voice: 600, drawings: 3 } }),

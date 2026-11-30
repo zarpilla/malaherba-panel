@@ -51,6 +51,7 @@ const doing = (f) => async (e) => {
 
 function login(error = "") {
   document.querySelector("#nav").hidden = true;
+  document.documentElement.style.removeProperty("--accent");
   games = [];
   const input = el("input", { type: "password", id: "password", autocomplete: "current-password", size: 40 });
   const form = el("form", { class: "row" }, el("label", {}, "Contrasenya ", input), el("button", {}, "Entra"));
@@ -96,7 +97,7 @@ async function overview() {
   bars.forEach((d, i) => {
     const r = document.createElementNS(NS, "rect");
     const h = Math.max(1, (d.usd / max) * 100);
-    for (const [k, v] of Object.entries({ x: i * 20 + 2, y: 100 - h, width: 16, height: h, fill: "#2F7385" })) r.setAttribute(k, v);
+    for (const [k, v] of Object.entries({ x: i * 20 + 2, y: 100 - h, width: 16, height: h})) r.setAttribute(k, v);
     const t = document.createElementNS(NS, "title");
     t.textContent = `${date(d.day)}: ${usd(d.usd)}`;
     r.append(t);
@@ -256,6 +257,7 @@ async function route() {
     if (!games.length) games = (await api("/overview")).games;
     const [key, page = "resum", id] = location.hash.slice(1).split("/");
     game = games.find((x) => x.id === key) ?? null;
+    document.documentElement.style.setProperty("--accent", game?.color ?? "var(--sap)");
     if (!game) return await home();
     nav(page);
     await (page === "jugadors" ? players() : page === "jugador" && id ? player(id) : page === "settings" ? settings() : overview());
