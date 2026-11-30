@@ -1,5 +1,5 @@
 # Every push to main: the tests, the image, the image started to see that it answers, and Docker Hub (tags: the commit, and
-# latest). The variable DOCKERHUB_USERNAME and the secret DOCKERHUB_TOKEN are of the repo; without the variable nothing is
+# latest). Secrets of the repo: DOCKERHUB_USERNAME, DOCKERHUB_TOKEN and DOCKERHUB_REPO (account/name). Without them nothing is
 # uploaded. The server is not touched: see deploy/README.md.
 name: image
 on:
@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DOCKERHUB_USERNAME != '' }}
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.DOCKERHUB_TOKEN != '' && secrets.DOCKERHUB_REPO != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,15 +57,15 @@ jobs:
         if: env.PUBLISH == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          username: ${{ vars.DOCKERHUB_USERNAME }}
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Upload
         if: env.PUBLISH == 'true'
         env:
-          IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/malaherba-panel
+          IMAGE: ${{ secrets.DOCKERHUB_REPO }}
         run: |
           for tag in "${GITHUB_SHA::7}" latest; do
             docker tag built:test "$IMAGE:$tag"
             docker push "$IMAGE:$tag"
           done
-          echo "\`IMAGE=$IMAGE:${GITHUB_SHA::7}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Tag: \`${GITHUB_SHA::7}\`" >> "$GITHUB_STEP_SUMMARY"
