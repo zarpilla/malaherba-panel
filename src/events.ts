@@ -9,4 +9,4 @@ db.exec("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT
 
 export const tell = (e: AccountEvent) => void db.prepare("INSERT INTO events (at, body) VALUES (?, ?)").run(new Date().toISOString(), JSON.stringify(e));
 export const eventsAfter = (id: number) =>
-  (db.prepare("SELECT id, body FROM events WHERE id > ? ORDER BY id LIMIT 500").all(id) as { id: number; body: string }[]).map((r) => ({ id: r.id, ...(JSON.parse(r.body) as AccountEvent) }));
+  (db.prepare("SELECT id, body FROM events WHERE id > ? ORDER BY id LIMIT 500").all(id) as { id: number; body: string }[]).map((r) => ({ seq: r.id, event: JSON.parse(r.body) as AccountEvent }));

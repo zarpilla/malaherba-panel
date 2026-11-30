@@ -159,7 +159,7 @@ async function settings() {
   main.replaceChildren(
     el("h2", {}, `Settings de ${d.name}`),
     el("p", {}, "Valen per a tots els jugadors que no en tinguin de propis."),
-    settingsForm(d, (b) => api(`/games/${game.id}/settings`, b), "El canvi es nota de seguida, també per als qui ja juguen: si abaixes una quantitat, perden el que no hagin gastat."),
+    settingsForm(d, (b) => api(`/games/${game.id}/settings`, b), "El canvi es nota en menys de mig minut, també per als qui ja juguen: si abaixes una quantitat, perden el que no hagin gastat."),
   );
 }
 

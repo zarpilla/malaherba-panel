@@ -84,9 +84,9 @@ test("an email brings the account to another browser, and the game is told", asy
   assert.equal(back.merged, true);
   assert.equal((await s.post("/service/whois", { token: other.token })).body.player, null, "the guest is no more");
   const { events } = (await s.get("/service/events?after=0")).body;
-  assert.deepEqual(events.map((e: any) => e.type), ["rename", "merge"]);
-  assert.deepEqual([events[1].from, events[1].to], [other.id, guest.id]);
-  assert.deepEqual((await s.get(`/service/events?after=${events[1].id}`)).body.events, []);
+  assert.deepEqual(events.map((e: any) => e.event.type), ["rename", "merge"]);
+  assert.deepEqual([events[1].event.from, events[1].event.to], [other.id, guest.id]);
+  assert.deepEqual((await s.get(`/service/events?after=${events[1].seq}`)).body.events, []);
   // Two accounts with an email each stay two.
   const two = a.namedPlayer("Pau")!;
   a.confirmEmail(two.player, "p@example.com");
@@ -126,7 +126,7 @@ test("news, export and deleting", async () => {
   assert.equal((await s.get("/account", p.token)).status, 401);
   const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'events'").all() as { name: string }[]).map((t) => JSON.stringify(db.prepare(`SELECT * FROM "${t.name}"`).all())).join();
   assert.ok(!tables.includes(p.id) && !tables.includes("del@example"));
-  assert.deepEqual((await s.get("/service/events?after=0")).body.events.at(-1).type, "delete");
+  assert.deepEqual((await s.get("/service/events?after=0")).body.events.at(-1).event.type, "delete");
   const guest = (await s.post("/account/new")).body;
   assert.equal((await s.post("/account/delete", { name: "x" }, guest.token)).status, 400);
   assert.equal((await s.post("/account/delete", { name: guest.name }, guest.token)).status, 200);
