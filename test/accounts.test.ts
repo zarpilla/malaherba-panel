@@ -1,0 +1,143 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { codeTo, start } from "./setup.ts";
+
+const s = await start();
+after(() => s.stop());
+const a = await import("../src/accounts.ts");
+const { db } = await import("../src/db.ts");
+const { newHandoff, takeHandoff } = await import("../src/handoff.ts");
+
+test("addresses", () => {
+  assert.equal(a.cleanEmail(" Roser@Example.com "), "roser@example.com");
+  for (const bad of ["", "roser", "a@b", "a b@c.cat", "a@b.cat\nBcc: x@y.cat", "a@-b.cat"]) assert.equal(a.cleanEmail(bad), null, bad);
+  assert.equal(a.mailboxOf("ro.ser+x@googlemail.com"), "roser@gmail.com");
+  assert.equal(a.throwaway("x@sub.mailinator.com"), true);
+  assert.equal(a.throwaway("x@example.com"), false);
+});
+
+test("sessions are kept hashed, and end", () => {
+  const p = a.anonymousPlayer();
+  assert.equal(a.playerOfSession(p.token)?.id, p.player.id);
+  assert.ok(!JSON.stringify(db.prepare("SELECT * FROM sessions").all()).includes(p.token));
+  db.prepare("UPDATE sessions SET used_on = '2020-01-01' WHERE player_id = ?").run(p.player.id);
+  assert.equal(a.playerOfSession(p.token), null);
+});
+
+test("codes: once, for who asked, few tries, ten minutes", () => {
+  const p = a.anonymousPlayer().player;
+  const other = a.anonymousPlayer().player;
+  const take = (who: { id: string }, code: string, purpose: "signin" | "delete" = "signin") => a.takeCode("roser@example.com", who.id, purpose, code);
+  const code = a.newCode("roser@example.com", p.id, "signin")!;
+  assert.match(code, /^\d{6}$/);
+  assert.equal(take(other, code), false);
+  assert.equal(take(p, code, "delete"), false);
+  assert.equal(take(p, code), true);
+  assert.equal(take(p, code), false);
+  const second = a.newCode("roser@example.com", p.id, "signin")!;
+  for (let i = 0; i < a.CODE_TRIES; i++) assert.equal(take(p, second === "000000" ? "000001" : "000000"), false);
+  assert.equal(take(p, second), false, "no tries left");
+  const third = a.newCode("roser@example.com", p.id, "signin")!;
+  db.prepare("UPDATE email_codes SET expires = '2020-01-01'").run();
+  assert.equal(take(p, third), false);
+  let sent = 3;
+  while (a.newCode("roser+x@example.com", other.id, "signin")) assert.ok(sent++ < 50);
+  assert.equal(sent, a.CODES_A_DAY, "each mailbox, however it is written");
+});
+
+test("handoff: once, five minutes, hashed", () => {
+  const { player } = a.anonymousPlayer();
+  const late = newHandoff(player.id, null);
+  db.prepare("UPDATE handoffs SET expires = '2020-01-01'").run();
+  assert.equal(takeHandoff(late), null);
+  const code = newHandoff(player.id, "isle");
+  assert.ok(!JSON.stringify(db.prepare("SELECT * FROM handoffs").all()).includes(code));
+  assert.equal(takeHandoff(code)?.island, "isle");
+  assert.equal(takeHandoff(code), null);
+});
+
+test("only a game's server, with its key", async () => {
+  for (const key of [undefined, "", "no"]) {
+    for (const route of ["/api/account/new", "/api/service/whois", "/api/service/take"]) assert.equal((await s.call("POST", route, {}, key === undefined ? {} : { "X-Game-Key": key })).status, 403);
+  }
+  const had = process.env.GAME_KEY_VERBA!;
+  process.env.GAME_KEY_VERBA = "";
+  assert.equal((await s.call("POST", "/api/account/new", {}, { "X-Game-Key": "" })).status, 403, "no key set: closed");
+  process.env.GAME_KEY_VERBA = had;
+});
+
+test("an email brings the account to another browser, and the game is told", async () => {
+  const guest = (await s.post("/account/new")).body;
+  assert.equal(guest.anonymous, true);
+  assert.equal((await s.post("/account/email", { email: "a@example.com" })).status, 401);
+  assert.equal((await s.post("/account/email", { email: "x@mailinator.com" }, guest.token)).body.error, "account.throwaway");
+  assert.deepEqual((await s.post("/account/email", { email: "a@example.com", locale: "ca" }, guest.token)).body, { ok: true });
+  const c = codeTo("a@example.com");
+  assert.equal((await s.post("/account/email/confirm", { email: "a@example.com", code: c === "111111" ? "111112" : "111111" }, guest.token)).status, 400);
+  assert.equal((await s.post("/account/email/confirm", { email: "a@example.com", code: ` ${c.slice(0, 3)} ${c.slice(3)}` }, guest.token)).body.email, "a@example.com");
+  assert.equal((await s.post("/account/name", { name: "Roser" }, guest.token)).body.anonymous, false);
+  assert.equal((await s.post("/account/new", { name: "ROSER" })).status, 409);
+  const other = (await s.post("/account/new")).body;
+  assert.deepEqual((await s.post("/account/email", { email: "a@example.com" }, other.token)).body, { ok: true }, "the same answer for anyone");
+  const back = (await s.post("/account/email/confirm", { email: "a@example.com", code: codeTo("a@example.com") }, other.token)).body;
+  assert.equal(back.id, guest.id);
+  assert.equal(back.merged, true);
+  assert.equal((await s.post("/service/whois", { token: other.token })).body.player, null, "the guest is no more");
+  const { events } = (await s.get("/service/events?after=0")).body;
+  assert.deepEqual(events.map((e: any) => e.type), ["rename", "merge"]);
+  assert.deepEqual([events[1].from, events[1].to], [other.id, guest.id]);
+  assert.deepEqual((await s.get(`/service/events?after=${events[1].id}`)).body.events, []);
+  // Two accounts with an email each stay two.
+  const two = a.namedPlayer("Pau")!;
+  a.confirmEmail(two.player, "p@example.com");
+  assert.equal(a.confirmEmail(two.player, "a@example.com").merged, false);
+  assert.equal(a.emailOf(two.player.id), "p@example.com");
+  // Signing out one browser leaves the other.
+  assert.equal((await s.post("/account/signout", {}, back.token)).status, 200);
+  assert.equal((await s.get("/account", back.token)).status, 401);
+  assert.equal((await s.get("/account", guest.token)).body.name, "Roser");
+});
+
+test("a player of before keeps their id and their token; nobody else's is taken", async () => {
+  const old = { id: "11111111-old", name: "Roser", token: "an-old-token" };
+  const adopted = (await s.post("/service/adopt", old)).body.player;
+  assert.equal(adopted.id, old.id);
+  assert.match(adopted.name, /^Roser \d+$/, "the name was someone's");
+  assert.equal((await s.post("/service/whois", { token: old.token })).body.player.id, old.id);
+  assert.equal((await s.post("/service/adopt", { ...old, token: "another-token" })).body.player.id, old.id, "another browser of theirs");
+  const victim = (await s.post("/account/new")).body;
+  assert.equal((await s.post("/service/adopt", { id: victim.id, name: "x1", token: "stolen-token" })).body.player, null);
+  assert.equal((await s.post("/service/whois", { token: "stolen-token" })).body.player, null);
+  assert.equal((await s.post("/service/adopt", { ...old, token: victim.token })).body.player, null, "a token that is someone's");
+});
+
+test("news, export and deleting", async () => {
+  const p = (await s.post("/account/new")).body;
+  assert.equal((await s.post("/account/news", { on: true }, p.token)).status, 400);
+  await s.post("/account/email", { email: "del@example.com" }, p.token);
+  await s.post("/account/email/confirm", { email: "del@example.com", code: codeTo("del@example.com") }, p.token);
+  assert.equal((await s.get("/account", p.token)).body.news, false);
+  assert.equal((await s.post("/account/news", { on: true }, p.token)).body.news, true);
+  const all = (await s.get("/account/export", p.token)).body;
+  assert.equal(all.identities[0].subject, "del@example.com");
+  assert.equal((await s.post("/account/delete", { code: "000000", name: p.name }, p.token)).status, 400);
+  await s.post("/account/delete/code", {}, p.token);
+  assert.equal((await s.post("/account/delete", { code: codeTo("del@example.com") }, p.token)).status, 200);
+  assert.equal((await s.get("/account", p.token)).status, 401);
+  const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'events'").all() as { name: string }[]).map((t) => JSON.stringify(db.prepare(`SELECT * FROM "${t.name}"`).all())).join();
+  assert.ok(!tables.includes(p.id) && !tables.includes("del@example"));
+  assert.deepEqual((await s.get("/service/events?after=0")).body.events.at(-1).type, "delete");
+  const guest = (await s.post("/account/new")).body;
+  assert.equal((await s.post("/account/delete", { name: "x" }, guest.token)).status, 400);
+  assert.equal((await s.post("/account/delete", { name: guest.name }, guest.token)).status, 200);
+});
+
+test("limits for each address, the player's and not the game's", async () => {
+  process.env.IP_EMAILS_DAY = "1";
+  const p = (await s.post("/account/new")).body;
+  const send = (ip: string, n: number) => s.call("POST", "/api/account/email", { email: `n${n}@example.com` }, { "X-Game-Key": process.env.GAME_KEY_VERBA!, Authorization: `Bearer ${p.token}`, "X-Client-Ip": ip });
+  assert.equal((await send("1.1.1.1", 1)).status, 200);
+  assert.equal((await send("1.1.1.1", 2)).status, 429);
+  assert.equal((await send("2.2.2.2", 3)).status, 200);
+  delete process.env.IP_EMAILS_DAY;
+});

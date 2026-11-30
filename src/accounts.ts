@@ -1,0 +1,247 @@
+import { randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { db, together } from "./db.ts";
+import { tell } from "./events.ts";
+import { keyed } from "./secret.ts";
+
+// Accounts (task 0173). A player exists from the moment the game opens, with a name of the server's; later they add an
+// email, confirmed with a code of 6 digits typed in the game, and the city stays theirs. Kept apart: the player, the
+// sessions that sign as them, and their identities (an email today; itch.io or Steam some day).
+
+/** How long a code lasts, how many wrong tries it stands, and how many are sent to an address a day. */
+export const CODE_MINUTES = 10;
+export const CODE_TRIES = 5;
+export const CODES_A_DAY = 8;
+const now = () => new Date().toISOString();
+const inMinutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString();
+
+export interface Player {
+  id: string;
+  name: string;
+}
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS sessions (
+    hash TEXT PRIMARY KEY,
+    player_id TEXT NOT NULL REFERENCES players(id),
+    created_at TEXT NOT NULL,
+    used_on TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS sessions_player ON sessions (player_id);
+  CREATE TABLE IF NOT EXISTS identities (
+    kind TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    player_id TEXT NOT NULL REFERENCES players(id),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (kind, subject)
+  );
+  CREATE INDEX IF NOT EXISTS identities_player ON identities (player_id);
+  CREATE TABLE IF NOT EXISTS email_codes (
+    who TEXT NOT NULL,
+    player_id TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    hash TEXT NOT NULL,
+    expires TEXT NOT NULL,
+    tries INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (who, player_id, purpose)
+  );
+  CREATE TABLE IF NOT EXISTS consents (player_id TEXT NOT NULL REFERENCES players(id), what TEXT NOT NULL, given_at TEXT NOT NULL, PRIMARY KEY (player_id, what));
+  CREATE TABLE IF NOT EXISTS email_sends (day TEXT NOT NULL, who TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, who));
+`);
+
+// --- Sessions ----------------------------------------------------------------------------------
+
+/** A session nobody uses for this long is over. */
+const SESSION_DAYS = 180;
+
+/** A new token that signs as this player; only its hash is kept. */
+export function openSession(playerId: string): string {
+  const token = randomBytes(24).toString("base64url");
+  db.prepare("INSERT INTO sessions (hash, player_id, created_at, used_on) VALUES (?, ?, ?, ?)").run(keyed("session", token), playerId, now(), now().slice(0, 10));
+  return token;
+}
+
+export function playerOfSession(token: string): Player | null {
+  const hash = keyed("session", token);
+  const row = db.prepare("SELECT p.id, p.name, s.used_on AS usedOn FROM sessions s JOIN players p ON p.id = s.player_id WHERE s.hash = ?").get(hash) as (Player & { usedOn: string }) | undefined;
+  if (!row) return null;
+  const today = now().slice(0, 10);
+  if (row.usedOn !== today) {
+    if (Date.parse(today) - Date.parse(row.usedOn) > SESSION_DAYS * 86_400_000) {
+      closeSession(token);
+      return null;
+    }
+    db.prepare("UPDATE sessions SET used_on = ? WHERE hash = ?").run(today, hash);
+  }
+  return { id: row.id, name: row.name };
+}
+
+/** Signs this browser out. */
+export function closeSession(token: string) {
+  db.prepare("DELETE FROM sessions WHERE hash = ?").run(keyed("session", token));
+}
+
+// --- Anonymous players ---------------------------------------------------------------------------
+
+/** A player with a name of the server's, for a browser that has just opened the game. */
+export function anonymousPlayer(): { player: Player; token: string } {
+  const id = randomUUID();
+  for (;;) {
+    const name = `Player ${randomInt(100_000, 1_000_000_000)}`;
+    const made = db.prepare("INSERT OR IGNORE INTO players (id, name, created_at, anonymous) VALUES (?, ?, ?, 1)").run(id, name, now());
+    if (made.changes) return { player: { id, name }, token: openSession(id) };
+  }
+}
+
+export const isAnonymous = (playerId: string) => !!(db.prepare("SELECT anonymous FROM players WHERE id = ?").get(playerId) as { anonymous: number } | undefined)?.anonymous;
+
+/** A player with a name of their own (already checked by the game); null when someone has it. */
+export function namedPlayer(name: string): { player: Player; token: string } | null {
+  const id = randomUUID();
+  if (!db.prepare("INSERT OR IGNORE INTO players (id, name, created_at) VALUES (?, ?, ?)").run(id, name, now()).changes) return null;
+  return { player: { id, name }, token: openSession(id) };
+}
+
+/**
+ * A player of a game from before it had accounts here: they keep their id and their token. Only a game's server says so, and
+ * never for a player that is not of its own making.
+ */
+export function adopt(game: string, player: Player, token: string): Player | null {
+  return together(() => {
+    const known = db.prepare("SELECT id, name, adopted_by AS by FROM players WHERE id = ?").get(player.id) as (Player & { by: string | null }) | undefined;
+    if (known && known.by !== game) return null;
+    let name = known?.name ?? player.name;
+    if (!known) while (!db.prepare("INSERT OR IGNORE INTO players (id, name, adopted_by, created_at) VALUES (?, ?, ?, ?)").run(player.id, name, game, now()).changes) name = `${player.name.slice(0, 18)} ${randomInt(100, 100_000)}`;
+    db.prepare("INSERT OR IGNORE INTO sessions (hash, player_id, created_at, used_on) VALUES (?, ?, ?, ?)").run(keyed("session", token), player.id, now(), now().slice(0, 10));
+    return playerOfSession(token)?.id === player.id ? { id: player.id, name } : null;
+  });
+}
+
+/** A name of the player's own (already checked). False when someone else has it. */
+export function renamePlayer(playerId: string, name: string): boolean {
+  if (db.prepare("SELECT 1 FROM players WHERE name = ? AND id <> ?").get(name, playerId)) return false;
+  return together(() => {
+    db.prepare("UPDATE players SET name = ?, anonymous = 0 WHERE id = ?").run(name, playerId);
+    tell({ type: "rename", id: playerId, name });
+    return true;
+  });
+}
+
+// --- Emails --------------------------------------------------------------------------------------
+
+/** The address as it is kept, or null when it is not one. */
+export function cleanEmail(raw: unknown): string | null {
+  const s = String(raw ?? "").trim().toLowerCase();
+  return s.length <= 254 && /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(s) ? s : null;
+}
+
+/** The mailbox behind an address, however it is written ("a.b+x@gmail.com" is "ab@gmail.com"): the demo is given to it once. */
+export function mailboxOf(email: string): string {
+  const at = email.lastIndexOf("@");
+  let user = email.slice(0, at).replace(/\+.*$/, "");
+  let host = email.slice(at + 1);
+  if (host === "googlemail.com") host = "gmail.com";
+  if (host === "gmail.com") user = user.replaceAll(".", "");
+  return `${user}@${host}`;
+}
+
+/** Addresses for ten minutes; more in EMAIL_BLOCKED (domains, with commas). */
+const THROWAWAY = new Set(
+  "10minutemail.com 20minutemail.com anonbox.net burnermail.io discard.email dispostable.com dropmail.me emailondeck.com fakeinbox.com getairmail.com getnada.com grr.la guerrillamail.biz guerrillamail.com guerrillamail.de guerrillamail.net guerrillamail.org guerrillamailblock.com inboxkitten.com mail.tm mailcatch.com maildrop.cc mailinator.com mailnesia.com mailsac.com mintemail.com moakt.com mohmal.com mytemp.email nada.email sharklasers.com spam4.me spamgourmet.com temp-mail.io temp-mail.org tempail.com tempmail.com tempmailo.com tempr.email throwawaymail.com trashmail.com trashmail.de yopmail.com yopmail.fr yopmail.net".split(" "),
+);
+export function throwaway(email: string): boolean {
+  const extra = (process.env.EMAIL_BLOCKED ?? "").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean);
+  const parts = email.slice(email.lastIndexOf("@") + 1).split(".");
+  return parts.some((_, i) => THROWAWAY.has(parts.slice(i).join(".")) || extra.includes(parts.slice(i).join(".")));
+}
+
+export const emailOf = (playerId: string) => (db.prepare("SELECT subject FROM identities WHERE kind = 'email' AND player_id = ?").get(playerId) as { subject: string } | undefined)?.subject ?? null;
+const playerOfEmail = (email: string) => (db.prepare("SELECT player_id AS id FROM identities WHERE kind = 'email' AND subject = ?").get(email) as { id: string } | undefined)?.id ?? null;
+
+export type Purpose = "signin" | "delete";
+
+/** A code for this address, asked for by this player; null when too many were sent to it today. The one before is void. */
+export function newCode(email: string, playerId: string, purpose: Purpose): string | null {
+  const who = keyed("mailbox", mailboxOf(email));
+  const day = now().slice(0, 10);
+  db.prepare("DELETE FROM email_sends WHERE day < ?").run(day);
+  db.prepare("DELETE FROM email_codes WHERE expires < ?").run(now());
+  const sent = db.prepare("INSERT INTO email_sends (day, who, n) VALUES (?, ?, 1) ON CONFLICT (day, who) DO UPDATE SET n = n + 1 WHERE n < ?").run(day, who, CODES_A_DAY);
+  if (!sent.changes) return null;
+  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  db.prepare("INSERT OR REPLACE INTO email_codes (who, player_id, purpose, hash, expires, tries) VALUES (?, ?, ?, ?, ?, 0)").run(keyed("email", email), playerId, purpose, keyed("code", `${email} ${playerId} ${purpose} ${code}`), inMinutes(CODE_MINUTES));
+  return code;
+}
+
+/** Is this the code? It works once, for the player who asked for it; a wrong one counts as a try. */
+export function takeCode(email: string, playerId: string, purpose: Purpose, code: string): boolean {
+  const who = keyed("email", email);
+  const row = db.prepare("UPDATE email_codes SET tries = tries + 1 WHERE who = ? AND player_id = ? AND purpose = ? AND tries < ? AND expires > ? RETURNING hash").get(who, playerId, purpose, CODE_TRIES, now()) as { hash: string } | undefined;
+  if (!row) return false;
+  const right = timingSafeEqual(Buffer.from(row.hash, "hex"), Buffer.from(keyed("code", `${email} ${playerId} ${purpose} ${code}`), "hex"));
+  if (right) db.prepare("DELETE FROM email_codes WHERE who = ? AND player_id = ? AND purpose = ?").run(who, playerId, purpose);
+  return right;
+}
+
+/**
+ * The email was confirmed by this player. New: it becomes theirs (instead of the one they had). Someone's already: this
+ * browser signs in as them, and what a player with no email of their own had in the games goes to the account (each game is told: events.ts).
+ * Returns who this browser is now, with a token when that changed.
+ */
+export function confirmEmail(player: Player, email: string): { player: Player; token?: string; merged: boolean } {
+  return together(() => {
+    const theirs = playerOfEmail(email);
+    if (!theirs) {
+      db.prepare("DELETE FROM identities WHERE kind = 'email' AND player_id = ?").run(player.id);
+      db.prepare("INSERT INTO identities (kind, subject, player_id, created_at) VALUES ('email', ?, ?, ?)").run(email, player.id, now());
+      return { player, merged: false };
+    }
+    if (theirs === player.id) return { player, merged: false };
+    const account = db.prepare("SELECT id, name FROM players WHERE id = ?").get(theirs) as unknown as Player;
+    const merge = !db.prepare("SELECT 1 FROM identities WHERE player_id = ?").get(player.id);
+    if (merge) {
+      forgetPlayer(player.id);
+      tell({ type: "merge", from: player.id, to: account.id, name: account.name });
+    }
+    return { player: account, token: openSession(account.id), merged: merge };
+  });
+}
+
+/** What else keeps something of a player says how to forget it (the allowances, the handoffs). */
+export const onForget: ((playerId: string) => void)[] = [];
+
+/** The player is gone: nothing signs as them any more. The games are told of it apart. */
+export function forgetPlayer(playerId: string) {
+  for (const f of onForget) f(playerId);
+  db.prepare("DELETE FROM consents WHERE player_id = ?").run(playerId);
+  db.prepare("DELETE FROM sessions WHERE player_id = ?").run(playerId);
+  db.prepare("DELETE FROM identities WHERE player_id = ?").run(playerId);
+  db.prepare("DELETE FROM email_codes WHERE player_id = ?").run(playerId);
+  db.prepare("DELETE FROM players WHERE id = ?").run(playerId);
+}
+
+// --- Privacy (task 0175) -------------------------------------------------------------------------
+
+/** News by email: only for whoever says so, and when they did; it can be taken back. */
+export const wantsNews = (playerId: string) => !!db.prepare("SELECT 1 FROM consents WHERE player_id = ? AND what = 'news'").get(playerId);
+export function setNews(playerId: string, on: boolean) {
+  if (on) db.prepare("INSERT OR IGNORE INTO consents (player_id, what, given_at) VALUES (?, 'news', ?)").run(playerId, now());
+  else db.prepare("DELETE FROM consents WHERE player_id = ? AND what = 'news'").run(playerId);
+}
+
+/** The account is deleted, with its email and sessions; the games are told, and delete theirs. */
+export function deleteAccount(playerId: string) {
+  together(() => {
+    forgetPlayer(playerId);
+    tell({ type: "delete", id: playerId });
+  });
+}
+
+/** Everything kept here about a player, for them to read. */
+export function everythingOf(playerId: string) {
+  return {
+    player: db.prepare("SELECT id, name, created_at AS createdAt FROM players WHERE id = ?").get(playerId),
+    identities: db.prepare("SELECT kind, subject, created_at AS createdAt FROM identities WHERE player_id = ?").all(playerId),
+    sessions: db.prepare("SELECT created_at AS createdAt, used_on AS usedOn FROM sessions WHERE player_id = ?").all(playerId),
+    consents: db.prepare("SELECT what, given_at AS givenAt FROM consents WHERE player_id = ?").all(playerId),
+  };
+}

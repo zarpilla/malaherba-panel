@@ -1,0 +1,123 @@
+import express from "express";
+import { anonymousPlayer, cleanEmail, closeSession, confirmEmail, deleteAccount, emailOf, everythingOf, isAnonymous, namedPlayer, newCode, renamePlayer, setNews, takeCode, throwaway, wantsNews, type Player } from "./accounts.ts";
+import { allowancesOf, grantsOf, isPaying } from "./allowances.ts";
+import { bearer, clientIp, fromGame, fromPlayer } from "./gameauth.ts";
+import type { Game } from "./games.ts";
+import { newHandoff, takeHandoff } from "./handoff.ts";
+import { ipAllows } from "./limits.ts";
+import { mailEnabled, sendCode } from "./mailer.ts";
+
+// A player's account. The browser never comes here: its game's server passes it on, with its own key.
+
+export function accountOf(player: Player, game: Game) {
+  const a = allowancesOf(game);
+  return { id: player.id, name: player.name, anonymous: isAnonymous(player.id), email: emailOf(player.id), news: wantsNews(player.id), mail: mailEnabled(), subscriber: a.isSubscriber(player.id), left: a.left(player.id) };
+}
+/** A name as it is kept, or null. (The game has said before whether it likes it.) */
+const cleanName = (raw: unknown) => {
+  const name = String(raw ?? "").trim().replace(/\s+/g, " ");
+  return name.length >= 2 && name.length <= 24 && /^[\p{L}\p{N}][\p{L}\p{N} .'’-]*$/u.test(name) ? name : null;
+};
+const mail = (to: string, purpose: "signin" | "delete", code: string, locale: unknown) =>
+  // Not waited for: how long it takes says nothing either.
+  void sendCode(to, purpose, code, String(locale ?? "en")).catch((err) => console.error("[mail] not sent:", err instanceof Error ? err.message : err));
+const digits = (raw: unknown) => String(raw ?? "").replace(/\s/g, "");
+
+export const accountRoutes = express.Router();
+
+/** A new player: with no name, one of the server's. */
+accountRoutes.post("/new", fromGame((_g, req, res) => {
+  if (req.body?.name === undefined) {
+    const { player, token } = anonymousPlayer();
+    return res.status(201).json({ ...player, anonymous: true, token });
+  }
+  const name = cleanName(req.body.name);
+  if (!name) return res.status(400).json({ error: "player.nameLength" });
+  const made = namedPlayer(name);
+  if (!made) return res.status(409).json({ error: "player.nameTaken" });
+  res.status(201).json({ ...made.player, anonymous: false, token: made.token });
+}));
+
+accountRoutes.get("/", fromPlayer((player, g, _req, res) => res.json(accountOf(player, g))));
+
+accountRoutes.post("/name", fromPlayer((player, g, req, res) => {
+  const name = cleanName(req.body?.name);
+  if (!name) return res.status(400).json({ error: "player.nameLength" });
+  if (!renamePlayer(player.id, name)) return res.status(409).json({ error: "player.nameTaken" });
+  res.json(accountOf({ ...player, name }, g));
+}));
+
+/** Sends a code to an address. The answer is the same whether anyone has it or not. */
+accountRoutes.post("/email", fromPlayer((player, _g, req, res) => {
+  if (!mailEnabled()) return res.status(503).json({ error: "account.noMail" });
+  const email = cleanEmail(req.body?.email);
+  if (!email) return res.status(400).json({ error: "account.badEmail" });
+  if (throwaway(email)) return res.status(400).json({ error: "account.throwaway" });
+  if (!ipAllows(clientIp(req), "emails")) return res.status(429).json({ error: "account.tooMany" });
+  const code = newCode(email, player.id, "signin");
+  if (!code) return res.status(429).json({ error: "account.tooMany" });
+  mail(email, "signin", code, req.body?.locale);
+  res.json({ ok: true });
+}));
+
+accountRoutes.post("/email/confirm", fromPlayer((player, g, req, res) => {
+  const email = cleanEmail(req.body?.email);
+  if (!ipAllows(clientIp(req), "tries")) return res.status(429).json({ error: "account.tooMany" });
+  if (!email || !takeCode(email, player.id, "signin", digits(req.body?.code))) return res.status(400).json({ error: "account.badCode" });
+  const out = confirmEmail(player, email);
+  res.json({ ...accountOf(out.player, g), ...(out.token ? { token: out.token } : {}), merged: out.merged });
+}));
+
+accountRoutes.post("/signout", fromPlayer((_player, _g, req, res) => {
+  closeSession(bearer(req));
+  res.json({ ok: true });
+}));
+
+/** A code to go on in another browser. `place`: where in the game (the game has checked that it is the player's). */
+accountRoutes.post("/handoff", fromPlayer((player, _g, req, res) => {
+  const place = req.body?.place;
+  if (place !== undefined && (typeof place !== "string" || place.length > 100)) return res.status(400).json({ error: "bad place" });
+  res.json({ code: newHandoff(player.id, place ?? null) });
+}));
+
+/** The other browser brings the code: it signs as the player from now on. */
+accountRoutes.post("/handoff/take", fromGame((_g, req, res) => {
+  if (!ipAllows(clientIp(req), "tries")) return res.status(429).json({ error: "account.tooMany" });
+  const out = takeHandoff(String(req.body?.code ?? ""));
+  if (!out) return res.status(400).json({ error: "account.badLink" });
+  res.json({ id: out.player.id, name: out.player.name, token: out.token, place: out.island });
+}));
+
+// --- Privacy -----------------------------------------------------------------------------------
+
+accountRoutes.post("/news", fromPlayer((player, g, req, res) => {
+  if (req.body?.on === true && !emailOf(player.id)) return res.status(400).json({ error: "account.noEmail" });
+  setNews(player.id, req.body?.on === true);
+  res.json(accountOf(player, g));
+}));
+
+/** Everything kept here about the player. (The game adds its own.) */
+accountRoutes.get("/export", fromPlayer((player, _g, _req, res) => res.json({ ...everythingOf(player.id), ...grantsOf(player.id) })));
+
+/** The code that deletes the account, to the email it has. */
+accountRoutes.post("/delete/code", fromPlayer((player, _g, req, res) => {
+  const email = emailOf(player.id);
+  if (!email) return res.status(400).json({ error: "account.noEmail" });
+  if (!mailEnabled()) return res.status(503).json({ error: "account.noMail" });
+  if (!ipAllows(clientIp(req), "emails")) return res.status(429).json({ error: "account.tooMany" });
+  const code = newCode(email, player.id, "delete");
+  if (!code) return res.status(429).json({ error: "account.tooMany" });
+  mail(email, "delete", code, req.body?.locale);
+  res.json({ ok: true });
+}));
+
+/** Deletes the account for good, in every game: with the code, or with no email, with the player's name written again. */
+accountRoutes.post("/delete", fromPlayer((player, _g, req, res) => {
+  if (isPaying(player.id)) return res.status(409).json({ error: "account.paying" });
+  if (!ipAllows(clientIp(req), "tries")) return res.status(429).json({ error: "account.tooMany" });
+  const email = emailOf(player.id);
+  if (email ? !takeCode(email, player.id, "delete", digits(req.body?.code)) : String(req.body?.name ?? "") !== player.name) return res.status(400).json({ error: "account.badCode" });
+  deleteAccount(player.id);
+  console.log("[accounts] an account was deleted");
+  res.json({ ok: true });
+}));

@@ -1,0 +1,15 @@
+{
+  "name": "mala-herba-panel",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/index.ts",
+    "dev": "node --watch --env-file-if-exists=.env src/index.ts",
+    "typecheck": "tsc",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "dependencies": { "express": "^5.1.0", "nodemailer": "^10.0.0" },
+  "devDependencies": { "@types/express": "^5.0.0", "@types/node": "^24.0.0", "@types/nodemailer": "*", "typescript": "^5.9.0" },
+  "engines": { "node": ">=24" }
+}

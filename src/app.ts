@@ -1,0 +1,88 @@
+import { createHash, randomBytes } from "node:crypto";
+import path from "node:path";
+import express from "express";
+import { accountRoutes } from "./accountroutes.ts";
+import { adminRoutes } from "./adminroutes.ts";
+import { same } from "./gameauth.ts";
+import { serviceRoutes } from "./serviceroutes.ts";
+
+// The service: the accounts of the games (for the games' servers, with their keys) and the owner's panel (with a password).
+
+const SESSION_MS = 12 * 3_600_000;
+const WAIT_MS = 15 * 60_000;
+const TRIES = 8;
+
+export function app({ password, https = false }: { password: string; https?: boolean }) {
+  if (password.length < 12) throw new Error("PANEL_PASSWORD must have at least 12 characters");
+  const a = express();
+  a.disable("x-powered-by");
+  a.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'");
+    if (https) res.setHeader("Strict-Transport-Security", "max-age=31536000");
+    next();
+  });
+  a.use("/api", (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    next();
+  }, express.json({ limit: "256kb" }));
+  a.use("/api/account", accountRoutes);
+  a.use("/api/service", serviceRoutes);
+
+  // --- The owner ---------------------------------------------------------------------------------
+
+  const cookie = https ? "__Host-panel" : "panel";
+  const sessions = new Map<string, number>();
+  let failures: number[] = []; // of everyone: there is one owner
+  const keyOfSession = (value: string) => createHash("sha256").update(value).digest("hex");
+  const sessionOf = (req: express.Request) => {
+    const value = req.headers.cookie?.split(/;\s*/).find((c) => c.startsWith(`${cookie}=`))?.slice(cookie.length + 1);
+    const key = value ? keyOfSession(value) : "";
+    return (sessions.get(key) ?? 0) > Date.now() ? key : null;
+  };
+  const setCookie = (res: express.Response, value: string, ms: number) => res.setHeader("Set-Cookie", `${cookie}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${ms / 1000}${https ? "; Secure" : ""}`);
+
+  // Only the page itself changes anything: JSON, and from here.
+  const fromHere: express.RequestHandler = (req, res, next) => {
+    if (req.method !== "GET") {
+      if (!req.is("application/json")) return void res.status(415).json({ error: "json" });
+      const from = req.get("origin");
+      if (from && (!URL.canParse(from) || new URL(from).host !== req.get("host"))) return void res.status(403).json({ error: "origin" });
+    }
+    next();
+  };
+  a.post("/api/login", fromHere, (req, res) => {
+    failures = failures.filter((t) => t > Date.now() - WAIT_MS);
+    if (failures.length >= TRIES) return void res.status(429).json({ error: "tries" });
+    if (!same(String(req.body?.password ?? ""), password)) {
+      failures.push(Date.now());
+      console.warn("[panel] wrong password");
+      return void res.status(403).json({ error: "password" });
+    }
+    failures = [];
+    for (const [k, until] of sessions) if (until <= Date.now()) sessions.delete(k);
+    const id = randomBytes(32).toString("base64url");
+    sessions.set(keyOfSession(id), Date.now() + SESSION_MS);
+    setCookie(res, id, SESSION_MS);
+    res.json({ ok: true });
+  });
+  a.use("/api/admin", fromHere, (req, res, next) => (sessionOf(req) ? next() : void res.status(401).json({ error: "login" })), adminRoutes);
+  a.post("/api/logout", fromHere, (req, res) => {
+    const s = sessionOf(req);
+    if (s) sessions.delete(s);
+    setCookie(res, "", 0);
+    res.json({ ok: true });
+  });
+
+  a.use(express.static(path.resolve(import.meta.dirname, "../public")));
+  a.use("/api", (_req, res) => void res.status(404).json({ error: "not found" }));
+  const failed: express.ErrorRequestHandler = (err: { status?: number }, _req, res, next) => {
+    const status = err.status && err.status < 500 ? err.status : 500;
+    if (status === 500) console.error("[panel]", err);
+    if (res.headersSent) return next(err);
+    res.status(status).json({ error: status === 500 ? "error" : "bad request" });
+  };
+  a.use(failed);
+  return a;
+}

@@ -1,0 +1,270 @@
+// The owner's panel. In Catalan: only its owner reads it. It is drawn from the description of each game.
+const main = document.querySelector("#main");
+const PLANS = { demo: "Demo sense correu", email: "Afegit en donar el correu", subscriber: "Subscriptor" };
+/** The games: the pages of each are at #<game>/<page>. */
+let games = [];
+let game = null;
+const el = (tag, props = {}, ...kids) => {
+  const { class: cls, ...rest } = props;
+  const e = Object.assign(document.createElement(tag), rest);
+  if (cls) e.className = cls;
+  e.append(...kids.flat(2).filter((k) => k != null && k !== false && k !== 0));
+  return e;
+};
+const num = (n, d = 0) => new Intl.NumberFormat("ca", { maximumFractionDigits: d }).format(n);
+const usd = (n) => `${new Intl.NumberFormat("ca", { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(n)} $`;
+const date = (s) => (s ? new Date(s).toLocaleDateString("ca") : "—");
+const when = (s) => new Date(s).toLocaleString("ca", { dateStyle: "short", timeStyle: "short" });
+let toastTimer;
+function toast(text) {
+  const t = document.querySelector("#toast");
+  t.textContent = text;
+  t.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("on"), 2500);
+}
+
+async function call(route, body) {
+  const r = await fetch(`/api${route}`, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (r.status === 401) {
+    login();
+    throw new Error("login");
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error ?? `error ${r.status}`);
+  return data;
+}
+const api = (route, body) => call(`/admin${route}`, body);
+
+/** Does something and shows why when it cannot be done. */
+const doing = (f) => async (e) => {
+  const b = e?.currentTarget;
+  if (b) b.disabled = true;
+  try {
+    await f(e);
+  } catch (err) {
+    if (err.message !== "login") toast(`No s'ha pogut fer: ${err.message}`);
+  } finally {
+    if (b) b.disabled = false;
+  }
+};
+
+function login(error = "") {
+  document.querySelector("#nav").hidden = true;
+  games = [];
+  const input = el("input", { type: "password", id: "password", autocomplete: "current-password", size: 40 });
+  const form = el("form", { class: "row" }, el("label", {}, "Contrasenya ", input), el("button", {}, "Entra"));
+  const say = el("p", { class: "hint", role: "status" }, error);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: input.value }) }).catch(() => null);
+    if (r?.ok) return void route();
+    say.textContent = !r ? "El panell no respon." : r.status === 429 ? "Massa intents. Torna-ho a provar d'aquí a un quart d'hora." : "La contrasenya no és correcta.";
+  });
+  main.replaceChildren(el("h2", {}, "Entra"), form, say);
+  input.focus();
+}
+
+const card = (value, label) => el("div", { class: "card" }, el("b", {}, value), el("span", {}, label));
+const table = (heads, rows) => el("div", { class: "wide" }, el("table", {}, el("thead", {}, el("tr", {}, heads.map((h) => el("th", { class: h.num ? "num" : "", scope: "col" }, h.num ?? h)))), el("tbody", {}, rows)));
+
+const link = (g, page, label) => el("a", { href: `#${g.id}/${page}` }, label);
+
+/** All the games, and the accounts. */
+async function home() {
+  const o = await api("/overview");
+  games = o.games;
+  nav();
+  main.replaceChildren(
+    el("h2", {}, "Jocs"),
+    table(["Joc", { num: "Jugadors" }, { num: "Subscriptors" }, { num: "Despesa d'avui" }, ""], games.map((g) => el("tr", {},
+      el("td", {}, link(g, "resum", g.name), " ", !g.key && el("span", { class: "tag" }, "sense clau"), !g.counted && el("span", { class: "tag" }, "saldo no comptat")), el("td", { class: "num" }, num(g.players)), el("td", { class: "num" }, num(g.subscribers)), el("td", { class: "num" }, usd(g.spentToday)),
+      el("td", {}, link(g, "jugadors", "Jugadors"), " · ", link(g, "settings", "Settings"))))),
+    el("h2", {}, "Comptes"),
+    !o.smtp && el("div", { class: "note" }, o.mail ? "Sense SMTP_URL: els codis de correu surten a la consola del panell." : "No s'envien correus: falten SMTP_URL i MAIL_FROM al .env del panell."),
+    el("div", { class: "cards" }, card(num(o.players), "jugadors"), card(num(o.anonymous), "sense nom propi"), card(num(o.emails), "amb correu"), card(num(o.activeToday), "han jugat avui")),
+  );
+}
+
+async function overview() {
+  const o = await api(`/games/${game.id}`);
+  const bars = [...o.spend].reverse();
+  const max = Math.max(...bars.map((d) => d.usd), o.ceiling ?? 0, 0.01);
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  for (const [k, v] of Object.entries({ viewBox: `0 0 ${Math.max(bars.length, 10) * 20} 100`, preserveAspectRatio: "none", role: "img", "aria-label": "Despesa de cada dia" })) svg.setAttribute(k, v);
+  bars.forEach((d, i) => {
+    const r = document.createElementNS(NS, "rect");
+    const h = Math.max(1, (d.usd / max) * 100);
+    for (const [k, v] of Object.entries({ x: i * 20 + 2, y: 100 - h, width: 16, height: h, fill: "#2F7385" })) r.setAttribute(k, v);
+    const t = document.createElementNS(NS, "title");
+    t.textContent = `${date(d.day)}: ${usd(d.usd)}`;
+    r.append(t);
+    svg.append(r);
+  });
+  main.replaceChildren(
+    el("h2", {}, game.name),
+    !o.key && el("div", { class: "note" }, `Falta la clau del joc (GAME_KEY_${game.id.toUpperCase().replaceAll("-", "_")} al .env del panell): el seu servidor no es pot connectar.`),
+    !o.counted && el("div", { class: "note" }, "El saldo no es compta: tothom hi té la IA lliure. Es canvia a Settings."),
+    el("div", { class: "cards" }, card(num(o.players), "jugadors"), card(num(o.subscribers), "subscriptors"), (o.stats ?? []).map((s) => card(num(s.value), s.label))),
+    !o.stats && el("p", { class: "hint" }, "El servidor del joc no respon: no se'n veuen les xifres pròpies."),
+    el("h2", {}, "Despesa"),
+    el("div", { class: "cards" }, card(usd(o.spentToday), "avui"), card(o.ceiling == null ? "cap" : usd(o.ceiling), "sostre del dia"), card(usd(bars.reduce((s, d) => s + d.usd, 0)), `últims ${bars.length} dies amb despesa`)),
+    ...(bars.length ? [el("div", { class: "bars" }, svg)] : []),
+    el("h2", {}, "Últims canvis"),
+    o.log.length ? table(["Quan", "Què"], o.log.map((l) => el("tr", {}, el("td", {}, when(l.at)), el("td", {}, l.what)))) : el("p", { class: "hint" }, "Encara no s'ha canviat res des del panell."),
+  );
+}
+
+/** Settings to be changed: the amounts in a grid, the rest in a list; those of its own marked; empty goes back to the grey number. */
+function settingsForm(g, send, hint) {
+  const inputs = [];
+  const field = (s) => {
+    const own = s.key in g.own;
+    if (s.type === "switch") {
+      const input = el("select", { id: `set-${s.key}`, class: own ? "own" : "", ariaLabel: s.label }, [["", `per defecte (${s.fallback ? "sí" : "no"})`], ["1", "sí"], ["0", "no"]].map(([value, label]) => el("option", { value, selected: value === (own ? String(g.own[s.key]) : "") }, label)));
+      inputs.push({ key: s.key, input, was: input.value });
+      return input;
+    }
+    const input = el("input", { type: "number", id: `set-${s.key}`, min: 0, max: s.max, step: s.integer ? 1 : "any", value: own ? g.own[s.key] : "", placeholder: s.fallback == null ? "cap" : String(s.fallback), class: own ? "own" : "", ariaLabel: s.label });
+    inputs.push({ key: s.key, input, was: input.value });
+    return input;
+  };
+  const by = new Map(g.settings.map((s) => [s.key, s]));
+  const amounts = g.plans.filter((p) => g.kinds.some((k) => by.has(`${p}.${k.id}`)));
+  const grid = amounts.length && table(["", ...g.kinds.map((k) => ({ num: k.label }))], amounts.map((p) => el("tr", {}, el("th", { scope: "row" }, PLANS[p]), g.kinds.map((k) => {
+    const s = by.get(`${p}.${k.id}`);
+    return el("td", { class: "num" }, s && field(s), p === "subscriber" && el("small", { class: "hint" }, k.subscriberPer === "day" ? " /dia" : " /mes"));
+  }))));
+  const inGrid = new Set(amounts.flatMap((p) => g.kinds.map((k) => `${p}.${k.id}`)));
+  const rest = g.settings.filter((s) => !inGrid.has(s.key));
+  const list = rest.length && table(["Setting", { num: "Valor" }], rest.map((s) => el("tr", {}, el("td", {}, el("label", { htmlFor: `set-${s.key}` }, s.label), s.hint && el("div", { class: "hint" }, s.hint)), el("td", { class: "num" }, field(s), s.unit && el("small", { class: "hint" }, ` ${s.unit}`)))));
+  const save = el("button", {}, "Desa");
+  save.addEventListener("click", doing(async () => {
+    const body = {};
+    for (const i of inputs) {
+      if (!i.input.checkValidity()) throw new Error("hi ha un número que no val");
+      if (i.input.value !== i.was) body[i.key] = i.input.value === "" ? null : Number(i.input.value);
+    }
+    if (!Object.keys(body).length) return toast("No hi ha cap canvi.");
+    await send(body);
+    toast("Desat.");
+    await route();
+  }));
+  return el("div", {}, grid, list, el("p", { class: "hint" }, `${hint} Un camp buit agafa el número gris.`), el("div", { class: "row" }, save));
+}
+
+async function settings() {
+  const d = await api(`/games/${game.id}`);
+  main.replaceChildren(
+    el("h2", {}, `Settings de ${d.name}`),
+    el("p", {}, "Valen per a tots els jugadors que no en tinguin de propis."),
+    settingsForm(d, (b) => api(`/games/${game.id}/settings`, b), "El canvi es nota de seguida, també per als qui ja juguen: si abaixes una quantitat, perden el que no hagin gastat."),
+  );
+}
+
+let query = "";
+async function players(page = 0) {
+  const d = await api(`/games/${game.id}/players?q=${encodeURIComponent(query)}&page=${page}`);
+  const q = el("input", { type: "search", id: "q", value: query, placeholder: "Nom o correu", ariaLabel: "Cerca" });
+  const form = el("form", { class: "row" }, q, el("button", {}, "Cerca"), el("span", { class: "hint" }, `${num(d.total)} jugadors`));
+  form.addEventListener("submit", doing(async (e) => {
+    e.preventDefault();
+    query = q.value.trim();
+    await players();
+  }));
+  const rows = d.players.map((p) => {
+    const tr = el("tr", { class: "go" },
+      el("td", {}, link(game, `jugador/${p.id}`, p.name)),
+      el("td", {}, p.email ?? "—"),
+      el("td", {}, p.subscriber ? el("span", { class: "tag ok" }, "subscriptor") : el("span", { class: "tag" }, p.email ? "amb correu" : "sense correu")),
+      el("td", { class: "num" }, usd(p.usd)), el("td", {}, date(p.createdAt)), el("td", {}, date(p.usedOn)));
+    tr.addEventListener("click", () => (location.hash = `${game.id}/jugador/${p.id}`));
+    return tr;
+  });
+  const go = (label, to, can) => {
+    const b = el("button", { class: "soft", disabled: !can }, label);
+    b.addEventListener("click", doing(() => players(to)));
+    return b;
+  };
+  main.replaceChildren(
+    el("h2", {}, "Jugadors"), el("p", { class: "hint" }, `Els comptes són de tots els jocs; el tipus i el cost, de ${game.name}.`), form,
+    rows.length ? table(["Nom", "Correu", "Tipus", { num: "Cost" }, "Des de", "Últim dia"], rows) : el("p", { class: "hint" }, "Cap jugador."),
+    d.total > d.pageSize && el("div", { class: "row" }, go("Anteriors", page - 1, page > 0), go("Següents", page + 1, (page + 1) * d.pageSize < d.total)),
+  );
+  q.focus();
+}
+
+const sourceName = (s) => (s === "demo" ? "demo" : s === "demo-email" ? "correu" : s.startsWith("extra:") ? "extra a mà" : s.includes(":month") ? "mes de subscripció" : "dia de subscripció");
+
+async function player(id) {
+  const at = `/games/${game.id}/players/${encodeURIComponent(id)}`;
+  const p = await api(at);
+  const kindName = Object.fromEntries(p.game.kinds.map((k) => [k.id, k.label]));
+  const change = (route, body, done) => doing(async () => {
+    await api(`${at}${route}`, typeof body === "function" ? body() : body);
+    toast(done);
+    await player(id);
+  });
+  const kind = el("select", { id: "kind", ariaLabel: "Què" }, p.game.kinds.map((k) => el("option", { value: k.id }, k.label)));
+  const n = el("input", { type: "number", id: "n", min: 1, max: 1000000, value: 10, ariaLabel: "Quant" });
+  const give = el("button", {}, "Dona-li");
+  give.addEventListener("click", change("/extra", () => ({ kind: kind.value, n: Number(n.value) }), "Donat."));
+  const months = el("input", { type: "number", id: "months", min: 1, max: 120, value: 1, ariaLabel: "Mesos" });
+  const entitle = el("button", {}, "Regala la subscripció");
+  entitle.addEventListener("click", change("/entitle", () => ({ months: months.value === "" ? null : Number(months.value) }), "Regalada."));
+  const now = new Date().toISOString();
+  const live = (e) => e.starts <= now && (!e.ends || e.ends > now);
+  main.replaceChildren(
+    el("p", {}, link(game, "jugadors", "← Jugadors")),
+    el("h2", {}, p.name),
+    el("p", {}, el("span", { class: p.subscriber ? "tag ok" : "tag" }, p.subscriber ? "subscriptor" : p.email ? "amb correu" : "sense correu"), p.anonymous && el("span", { class: "tag" }, "sense nom propi"), p.news && el("span", { class: "tag" }, "vol novetats"), ` ${p.email ?? ""} · des del ${date(p.createdAt)}`),
+    games.length > 1 && el("p", { class: "hint" }, "A altres jocs: ", games.filter((g) => g.id !== game.id).map((g) => [link(g, `jugador/${id}`, g.name), " "])),
+    el("div", { class: "cards" }, p.game.kinds.map((k) => card(num(p.left[k.id]), `${k.label.toLowerCase()} que li queden`)), card(usd(p.usd), "ens ha costat")),
+    el("h3", {}, "Donar-li'n més"), el("div", { class: "row" }, n, kind, give),
+    el("h3", {}, `Subscripció a ${game.name}`),
+    p.entitlements.length ? table(["Origen", "Des de", "Fins a", ""], p.entitlements.map((e) => {
+      const end = el("button", { class: "link" }, "Acaba-la ara");
+      end.addEventListener("click", (ev) => confirm(`Vols acabar ara la subscripció de ${p.name}?`) && change(`/entitlements/${e.id}/end`, {}, "Acabada.")(ev));
+      return el("tr", {}, el("td", {}, e.source === "gift" ? "regal" : e.source), el("td", {}, date(e.starts)), el("td", {}, e.ends ? date(e.ends) : "sense final"), el("td", {}, live(e) && e.source === "gift" && end));
+    })) : el("p", { class: "hint" }, "No n'ha tingut cap."),
+    ...(p.subscriber ? [] : [el("div", { class: "row" }, months, "mesos (buit: sense final)", entitle)]),
+    el("h3", {}, "Settings d'aquest jugador"),
+    settingsForm(p.game, (b) => api(`${at}/settings`, b), "Només els que vulguis diferents."),
+    el("h3", {}, "Què se li ha donat"),
+    table(["Què", "D'on", { num: "Donat" }, { num: "Gastat" }, "Fins a"], p.grants.filter((g) => g.amount || g.used).map((g) => el("tr", {}, el("td", {}, kindName[g.kind] ?? g.kind), el("td", {}, sourceName(g.source)), el("td", { class: "num" }, num(g.amount)), el("td", { class: "num" }, num(g.used)), el("td", {}, g.ends ? when(g.ends) : "—")))),
+    ...(p.tables ?? []).flatMap((t) => [el("h3", {}, t.title), t.rows.length ? table(t.heads, t.rows.map((r) => el("tr", {}, r.map((c) => el("td", {}, c == null ? "—" : String(c)))))) : el("p", { class: "hint" }, "Cap.")]),
+  );
+}
+
+const PAGES = { resum: "Resum", jugadors: "Jugadors", settings: "Settings" };
+function nav(page = "") {
+  const bar = document.querySelector("#nav");
+  const select = el("select", { id: "game", ariaLabel: "Joc" }, el("option", { value: "" }, "Tots els jocs"), games.map((g) => el("option", { value: g.id, selected: g.id === game?.id }, g.name)));
+  select.addEventListener("change", () => (location.hash = select.value ? `${select.value}/resum` : ""));
+  const out = el("button", {}, "Surt");
+  out.addEventListener("click", async () => {
+    await call("/logout", {}).catch(() => {});
+    login();
+  });
+  bar.replaceChildren(select, ...(game ? Object.entries(PAGES).map(([id, label]) => Object.assign(link(game, id, label), { className: page === id || (page === "jugador" && id === "jugadors") ? "on" : "" })) : []), out);
+  bar.hidden = false;
+}
+
+async function route() {
+  try {
+    if (!games.length) games = (await api("/overview")).games;
+    const [key, page = "resum", id] = location.hash.slice(1).split("/");
+    game = games.find((x) => x.id === key) ?? null;
+    if (!game) return await home();
+    nav(page);
+    await (page === "jugadors" ? players() : page === "jugador" && id ? player(id) : page === "settings" ? settings() : overview());
+  } catch (err) {
+    if (err.message !== "login") main.replaceChildren(el("p", {}, `No s'ha pogut carregar: ${err.message}.`));
+  }
+}
+// (falsy children are left out of the page)
+const replace = main.replaceChildren.bind(main);
+main.replaceChildren = (...kids) => replace(...kids.flat().filter((k) => k != null && k !== false && k !== 0));
+addEventListener("hashchange", () => void route());
+void route();
