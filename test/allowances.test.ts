@@ -141,6 +141,12 @@ test("the demo without an email is its network's: clearing the browser gives no 
   for (let i = 0; i < 10; i++) assert.ok(take(e, `2001:db8:9:9::${i + 1}`));
   assert.equal(v.left(b.id, "2001:db8:9:9:abcd::1", at)!.orders, 2);
   assert.equal(v.left(b.id, undefined, at)!.orders > 2, true);
+  // Whoever has many networks of a /48 spends four times one's, and what is given back counts (task 0289).
+  setSetting(VERBA, "network.orders", 1);
+  const spent = Array.from({ length: 6 }, (_, i) => v.take(`wide-take-${i}`, acc.anonymousPlayer().player.id, "orders", `2001:db8:99:${i}::1`, at));
+  assert.deepEqual(spent, [true, true, true, true, false, false]);
+  v.giveBack("wide-take-0");
+  assert.equal(v.take("wide-take-7", acc.anonymousPlayer().player.id, "orders", "2001:db8:99:7::1", at), true);
   setSetting(VERBA, "network.orders", 0);
   assert.equal(v.left(acc.anonymousPlayer().player.id, "9.9.9.9", at)!.orders, 0);
   setSetting(VERBA, "network.orders", null);
