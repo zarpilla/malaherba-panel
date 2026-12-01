@@ -145,3 +145,51 @@ test("limits for each address, the player's and not the game's", async () => {
   assert.equal((await send("2001:db8:1:3::1", 7)).status, 200);
   delete process.env.IP_EMAILS_DAY;
 });
+
+test("confirming an email signs out whoever was in before, and voids the links (task 0270)", async () => {
+  const first = (await s.post("/account/new")).body;
+  const code = (await s.post("/account/handoff", {}, first.token)).body.code;
+  const victim = (await s.post("/account/handoff/take", { code })).body;
+  const more = (await s.post("/account/handoff", {}, first.token)).body.code;
+  await s.post("/account/email", { email: "planted@example.com" }, victim.token);
+  assert.equal((await s.post("/account/email/confirm", { email: "planted@example.com", code: codeTo("planted@example.com") }, victim.token)).status, 200);
+  assert.equal((await s.get("/account", victim.token)).body.email, "planted@example.com");
+  assert.equal((await s.get("/account", first.token)).status, 401);
+  assert.equal((await s.post("/account/handoff/take", { code: more })).status, 400);
+  // Nor does a game bring an old token back.
+  const id = "old-player-planted";
+  assert.ok((await s.post("/service/adopt", { id, name: "Old", token: "old-token-1" })).body.player);
+  assert.ok((await s.post("/service/adopt", { id, name: "Old", token: "old-token-2" })).body.player, "another browser, with no email");
+  await s.post("/account/email", { email: "old@example.com" }, "old-token-2");
+  await s.post("/account/email/confirm", { email: "old@example.com", code: codeTo("old@example.com") }, "old-token-2");
+  assert.equal((await s.post("/service/adopt", { id, name: "Old", token: "old-token-1" })).body.player, null);
+});
+
+test("an email is not replaced with only a session (task 0271)", async () => {
+  const p = (await s.post("/account/new")).body;
+  const confirm = async (email: string) => {
+    await s.post("/account/email", { email }, p.token);
+    return s.post("/account/email/confirm", { email, code: codeTo(email) }, p.token);
+  };
+  assert.equal((await confirm("mine@example.com")).status, 200);
+  assert.equal((await confirm("thief@example.com")).body.error, "account.hasEmail");
+  assert.equal(a.emailOf(p.id), "mine@example.com");
+  assert.equal((await confirm("mine@example.com")).status, 200, "its own, again");
+});
+
+test("whoever asks for someone else's codes does not use up the owner's (task 0276)", () => {
+  const stranger = a.anonymousPlayer().player;
+  const owner = a.anonymousPlayer().player;
+  for (let i = 0; i < a.CODES_A_DAY; i++) assert.ok(a.newCode("locked@example.com", stranger.id, "signin", "8.8.8.8"));
+  assert.equal(a.newCode("locked@example.com", stranger.id, "signin", "8.8.8.8"), null);
+  assert.equal(a.newCode("locked@example.com", a.anonymousPlayer().player.id, "signin", "8.8.8.8"), null, "nor as another player");
+  assert.ok(a.newCode("locked@example.com", owner.id, "signin", "7.7.7.7"));
+  let sent = a.CODES_A_DAY + 1;
+  for (let i = 0; i < 99; i++) if (a.newCode("locked@example.com", stranger.id, "signin", `6.6.6.${i}`)) sent++;
+  assert.equal(sent, a.CODES_A_MAILBOX, "and the mailbox is not flooded");
+  assert.ok(a.newCode("locked@example.com", owner.id, "delete", "8.8.8.8"), "the account can still be deleted");
+});
+
+test("the domain someone owns", () => {
+  for (const [email, domain] of [["a@gmail.com", null], ["a@googlemail.com", null], ["a@mine.example", "mine.example"], ["a@x.y.mine.example", "mine.example"], ["a@x.mine.co.uk", "mine.co.uk"], ["a@mine.cat", "mine.cat"], ["a@hotmail.co.uk", null]] as const) assert.equal(a.domainOf(email), domain, email);
+});

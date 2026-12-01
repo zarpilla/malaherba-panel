@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { onForget, openSession, type Player } from "./accounts.ts";
+import { onForget, onSignOut, openSession, type Player } from "./accounts.ts";
 import { db } from "./db.ts";
 import { keyed } from "./secret.ts";
 
@@ -24,4 +24,4 @@ export function takeHandoff(code: string): { player: Player; token: string; isla
   return player ? { player: { id: player.id, name: player.name }, token: openSession(player.id), island: row.island } : null;
 }
 
-onForget.push((playerId) => db.prepare("DELETE FROM handoffs WHERE player_id = ?").run(playerId));
+for (const on of [onForget, onSignOut]) on.push((playerId) => db.prepare("DELETE FROM handoffs WHERE player_id = ?").run(playerId));

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { emailOf, mailboxOf, onForget } from "./accounts.ts";
+import { domainOf, emailOf, mailboxOf, onForget } from "./accounts.ts";
 import { db, together } from "./db.ts";
-import type { Game, Plan } from "./games.ts";
+import { DEMOS_A_DOMAIN, type Game, type Plan } from "./games.ts";
 import { networkOf } from "./network.ts";
 import { limitsOf, setting } from "./settings.ts";
 import { keyed } from "./secret.ts";
@@ -42,6 +42,14 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS takes (game TEXT NOT NULL, id TEXT NOT NULL, grant_id INTEGER, at TEXT NOT NULL, back INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (game, id));
 `);
 
+// Until when an entitlement has been paid, when it is paid for (task 0272): the days of grace past it give no new month.
+if (!(db.prepare("PRAGMA table_info(entitlements)").all() as { name: string }[]).some((x) => x.name === "paid")) db.exec("ALTER TABLE entitlements ADD COLUMN paid TEXT");
+
+// The domain of each demo given (hashed), and when (task 0277): whoever owns a domain has as many addresses as they like.
+for (const c of ["domain", "given_at"]) if (!(db.prepare("PRAGMA table_info(demo_given)").all() as { name: string }[]).some((x) => x.name === c)) db.exec(`ALTER TABLE demo_given ADD COLUMN ${c} TEXT`);
+db.exec("CREATE INDEX IF NOT EXISTS demo_given_domain ON demo_given (game, domain, given_at)");
+const DOMAIN_DAYS = 30;
+
 /** A date some months later: the same day, or the last of a shorter month. */
 export function addMonths(iso: string, n: number): string {
   const d = new Date(iso);
@@ -57,6 +65,7 @@ interface Entitlement {
   source: string;
   starts: string;
   ends: string | null;
+  paid: string | null;
 }
 
 /** It ends then, and what was left of it is over then too. */
@@ -104,7 +113,7 @@ export function allowancesOf(game: Game) {
   const giveExtra = (playerId: string, kind: string, n: number) => grant(playerId, kind, `extra:${randomUUID()}`, n, new Date().toISOString(), null);
 
   const entitlementOf = (playerId: string, at: string) =>
-    db.prepare("SELECT id, source, starts, ends FROM entitlements WHERE game = ? AND player_id = ? AND starts <= ? AND (ends IS NULL OR ends > ?) ORDER BY starts LIMIT 1").get(game.id, playerId, at, at) as Entitlement | undefined;
+    db.prepare("SELECT id, source, starts, ends, paid FROM entitlements WHERE game = ? AND player_id = ? AND starts <= ? AND (ends IS NULL OR ends > ?) ORDER BY starts LIMIT 1").get(game.id, playerId, at, at) as Entitlement | undefined;
 
   const isSubscriber = (playerId: string | null | undefined, at = new Date().toISOString()) => !!playerId && !!entitlementOf(playerId, at);
 
@@ -122,7 +131,12 @@ export function allowancesOf(game: Game) {
     const email = emailOf(playerId);
     if (email) {
       const mailbox = keyed("mailbox", mailboxOf(email));
-      db.prepare("INSERT OR IGNORE INTO demo_given (game, mailbox, player_id) SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM demo_given WHERE game = ? AND player_id = ?)").run(game.id, mailbox, playerId, game.id, playerId);
+      const own = domainOf(email);
+      const domain = own === null ? null : keyed("demo domain", own);
+      const most = game.settings.some((x) => x.key === DEMOS_A_DOMAIN.key) ? setting(game, DEMOS_A_DOMAIN.key) : null;
+      const since = new Date(Date.parse(at) - DOMAIN_DAYS * 86_400_000).toISOString();
+      const full = domain !== null && most !== null && (db.prepare("SELECT COUNT(*) AS n FROM demo_given WHERE game = ? AND domain = ? AND given_at > ?").get(game.id, domain, since) as { n: number }).n >= most;
+      if (!full) db.prepare("INSERT OR IGNORE INTO demo_given (game, mailbox, player_id, domain, given_at) SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM demo_given WHERE game = ? AND player_id = ?)").run(game.id, mailbox, playerId, domain, at, game.id, playerId);
       const mine = db.prepare("SELECT 1 FROM demo_given WHERE game = ? AND mailbox = ? AND player_id = ?").get(game.id, mailbox, playerId);
       if (mine) for (const k of game.kinds) grant(playerId, k.id, "demo-email", amount("email", k.id), at, null);
     }
@@ -133,7 +147,9 @@ export function allowancesOf(game: Game) {
     const day = at.slice(0, 10);
     const until = (end: string) => (e.ends && e.ends < end ? e.ends : end);
     for (const k of game.kinds) {
-      if (k.subscriberPer === "month") grant(playerId, k.id, `${e.id}:month ${month}`, amount("subscriber", k.id), addMonths(e.starts, month), until(addMonths(e.starts, month + 1)));
+      // (half a day: what Stripe and we take for the same moment)
+      const unpaid = e.paid !== null && Date.parse(addMonths(e.starts, month)) > Date.parse(e.paid) - 43_200_000;
+      if (k.subscriberPer === "month") grant(playerId, k.id, `${e.id}:month ${month}`, unpaid ? 0 : amount("subscriber", k.id), addMonths(e.starts, month), until(addMonths(e.starts, month + 1)));
       else grant(playerId, k.id, `${e.id}:${day}`, amount("subscriber", k.id), `${day}T00:00:00.000Z`, until(new Date(Date.parse(day) + 86_400_000).toISOString()));
     }
   }

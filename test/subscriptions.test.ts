@@ -15,6 +15,7 @@ const { db } = await import("../src/db.ts");
 const { form, notice } = await import("../src/stripe.ts");
 const subs = await import("../src/subscriptions.ts");
 const { GAMES } = await import("../src/games.ts");
+(await import("../src/settings.ts")).setSetting(GAMES[0], "demosPerDomain", 1000); // (they are all of example.com)
 const VERBA = GAMES[0];
 const BACK = "https://verba.malaherbasoft.cat/";
 const DAY = 86_400;
@@ -231,6 +232,36 @@ test("the account is not deleted while it will be charged", async () => {
   assert.equal((await del()).status, 200);
   for (const t of ["subscriptions", "customers", "checkouts", "entitlements"]) assert.equal(db.prepare(`SELECT 1 FROM ${t} WHERE player_id = ?`).get(p.id), undefined, t);
   assert.equal(await tell("customer.subscription.deleted", sub), 200);
+});
+
+test("one sync at a time: an old answer does not go over a new one (task 0278)", async () => {
+  const { p, sub } = await bought();
+  const first = subs.sync(sub.id);
+  sub.status = "canceled";
+  await Promise.all([first, subs.sync(sub.id), subs.sync(sub.id)]);
+  assert.equal((await account(p)).subscriber, false);
+});
+
+test("the days of grace give no month that is not paid (task 0272)", async () => {
+  const { p, sub } = await bought();
+  const item = sub.items.data[0];
+  const { addMonths, allowancesOf } = await import("../src/allowances.ts");
+  const a = allowancesOf(GAMES[0]);
+  await s.post("/service/take", { id: "take-grace-1", player: p.id, kind: "orders" });
+  // The next month is being charged, and the payment fails.
+  const start = item.current_period_start;
+  const next = Math.floor(Date.parse(addMonths(new Date(start * 1000).toISOString(), 1)) / 1000);
+  Object.assign(item, { current_period_start: next, current_period_end: next + 30 * DAY });
+  sub.status = "past_due";
+  assert.equal(await tell("invoice.payment_failed", { parent: { subscription_details: { subscription: sub.id } } }), 200);
+  const then = new Date((next + 3600) * 1000).toISOString();
+  assert.equal(a.isSubscriber(p.id, then), true, "still in, for the days of grace");
+  const demo = a.balance(p.id, then).orders;
+  assert.ok(demo <= 40, String(demo));
+  // Paid at last: the whole month.
+  sub.status = "active";
+  await tell("invoice.paid", { parent: { subscription_details: { subscription: sub.id } } });
+  assert.equal(a.balance(p.id, then).orders, demo + 1500);
 });
 
 test("in the panel: who pays and what it makes; with no Stripe, nothing is sold", async () => {

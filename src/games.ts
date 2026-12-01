@@ -56,6 +56,9 @@ const PLAN_LABEL: Record<Plan, string> = { demo: "Demo sense correu", email: "Af
 /** The setting every game has: whether what players have is counted, or everything is free. */
 export const COUNTED: Setting = { key: "counted", label: "Es compta el saldo", hint: "Si no es compta, tothom hi té la IA lliure.", type: "switch", builtIn: 1, max: 1, integer: true, perPlayer: false };
 
+/** How many demos with an email a domain of one's own is given. */
+export const DEMOS_A_DOMAIN: Setting = { key: "demosPerDomain", label: "Demos amb correu per domini, cada 30 dies", hint: "Els grans serveis de correu (Gmail, Outlook...) no es compten.", builtIn: 10, max: 1_000_000, integer: true, perPlayer: false };
+
 /** How much of the demo without an email a whole network may spend a day ("network.orders"): clearing the browser gives no more. */
 export function networkSetting(kind: Kind, builtIn: number): Setting {
   return { key: `network.${kind.id}`, label: `${kind.label} sense correu, per xarxa i dia`, hint: "La demo de tothom qui juga des de la mateixa connexió. Amb correu no es compta.", builtIn, max: 1_000_000, integer: true, perPlayer: false };
@@ -98,8 +101,9 @@ export const GAMES: Game[] = [
       { key: "forgetDays", label: "Dies que es guarda una ciutat sense correu", hint: "Des de l'últim dia que s'hi va jugar. Després s'esborra. Només en producció.", unit: "dies", builtIn: 60, max: 3650, integer: true, perPlayer: false },
       COUNTED,
       networkSetting(VERBA_KINDS[0], 25),
-      { key: "dailyUsd", label: "Sostre de despesa del dia", hint: "Quan s'hi arriba, l'Artífex descansa per als qui no són subscriptors.", unit: "$", builtIn: null, max: 10_000, integer: false, perPlayer: false },
-      { key: "dailyUsdTotal", label: "Sostre del dia, amb subscriptors", hint: "El màxim de tots. Buit: el mateix que l'altre.", unit: "$", builtIn: null, max: 10_000, integer: false, perPlayer: false },
+      DEMOS_A_DOMAIN,
+      { key: "dailyUsd", label: "Sostre de despesa del dia", hint: "Quan s'hi arriba, l'Artífex descansa per als qui no són subscriptors. Buit: el del servidor del joc (10 $ en producció).", unit: "$", builtIn: null, max: 10_000, integer: false, perPlayer: false },
+      { key: "dailyUsdTotal", label: "Sostre del dia, amb subscriptors", hint: "El màxim de tots. Buit: el mateix que l'altre (30 $ en producció, si cap dels dos no hi és).", unit: "$", builtIn: null, max: 10_000, integer: false, perPlayer: false },
       { key: "dictationPlayer", label: "Dictat per jugador i dia", hint: "Només als navegadors que no transcriuen ells mateixos (Firefox).", unit: "segons", builtIn: 900, max: 86_400, integer: true, perPlayer: true },
       { key: "dictationServer", label: "Dictat de tothom i dia", unit: "segons", builtIn: 7200, max: 10_000_000, integer: true, perPlayer: false },
     ],
