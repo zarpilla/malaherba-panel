@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { domainOf, emailOf, mailboxOf, onForget } from "./accounts.ts";
 import { db, together } from "./db.ts";
 import { DEMOS_A_DOMAIN, type Game, type Plan } from "./games.ts";
-import { networkOf } from "./network.ts";
+import { networkOf, WIDE, wideOf } from "./network.ts";
 import { limitsOf, setting } from "./settings.ts";
 import { keyed } from "./secret.ts";
 
@@ -81,7 +81,7 @@ export const grantsOf = (playerId: string, game: string | null = null) => ({
 });
 
 // Where each take was counted for its network, if it was (what came before has no such column).
-for (const c of ["network", "kind", "day"]) if (!(db.prepare("PRAGMA table_info(takes)").all() as { name: string }[]).some((x) => x.name === c)) db.exec(`ALTER TABLE takes ADD COLUMN ${c} TEXT`);
+for (const c of ["network", "kind", "day", "wide"]) if (!(db.prepare("PRAGMA table_info(takes)").all() as { name: string }[]).some((x) => x.name === c)) db.exec(`ALTER TABLE takes ADD COLUMN ${c} TEXT`);
 
 /** Takes of two days ago are settled: they can no longer be given back. */
 export function forgetTakes() {
@@ -167,14 +167,16 @@ export function allowancesOf(game: Game) {
    * another player, on the same network. How many are left to it today; null when it is not limited. `ip`: as the game's
    * server saw it. Networks are kept hashed, and for a day or two.
    */
-  function network(playerId: string, kind: string, ip: string | undefined, at: string): { day: string; id: string; left: number } | null {
+  function network(playerId: string, kind: string, ip: string | undefined, at: string): { day: string; id: string; wide: string | null; left: number } | null {
     if (ip === undefined || !game.settings.some((s) => s.key === `network.${kind}`) || emailOf(playerId)) return null;
     const limit = setting(game, `network.${kind}`);
     if (limit === null) return null;
     const day = at.slice(0, 10);
     const id = keyed("demo network", `${game.id} ${day} ${networkOf(ip)}`).slice(0, 24);
-    const used = (db.prepare("SELECT n FROM network_use WHERE game = ? AND day = ? AND network = ? AND kind = ?").get(game.id, day, id, kind) as { n: number } | undefined)?.n ?? 0;
-    return { day, id, left: Math.max(0, limit - used) };
+    const used = (of: string) => (db.prepare("SELECT n FROM network_use WHERE game = ? AND day = ? AND network = ? AND kind = ?").get(game.id, day, of, kind) as { n: number } | undefined)?.n ?? 0;
+    const around = wideOf(ip);
+    const wide = around ? keyed("demo network", `${game.id} ${day} ${around}`).slice(0, 24) : null;
+    return { day, id, wide, left: Math.max(0, Math.min(limit - used(id), wide ? limit * WIDE - used(wide) : Infinity)) };
   }
 
   /** What a player has left, where they are now; null when nothing is counted. */
@@ -210,9 +212,9 @@ export function allowancesOf(game: Game) {
         if (!row) return false;
         grantId = row.id;
         if (row.source !== "demo") net = null;
-        if (net) db.prepare("INSERT INTO network_use (game, day, network, kind, n) VALUES (?, ?, ?, ?, 1) ON CONFLICT (game, day, network, kind) DO UPDATE SET n = n + 1").run(game.id, net.day, net.id, kind);
+        for (const which of net ? [net.id, net.wide] : []) if (which) db.prepare("INSERT INTO network_use (game, day, network, kind, n) VALUES (?, ?, ?, ?, 1) ON CONFLICT (game, day, network, kind) DO UPDATE SET n = n + 1").run(game.id, net!.day, which, kind);
       }
-      db.prepare("INSERT INTO takes (game, id, grant_id, at, network, kind, day) VALUES (?, ?, ?, ?, ?, ?, ?)").run(game.id, id, grantId, at, net?.id ?? null, net ? kind : null, net?.day ?? null);
+      db.prepare("INSERT INTO takes (game, id, grant_id, at, network, kind, day, wide) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(game.id, id, grantId, at, net?.id ?? null, net ? kind : null, net?.day ?? null, net?.wide ?? null);
       return true;
     });
   }
@@ -220,10 +222,10 @@ export function allowancesOf(game: Game) {
   /** Gives one back, once. Before it was even taken (that call is late, or lost): it will not be. */
   function giveBack(id: string) {
     together(() => {
-      const row = db.prepare("INSERT INTO takes (game, id, at, back) VALUES (?, ?, ?, 1) ON CONFLICT (game, id) DO UPDATE SET back = back + 1 RETURNING grant_id AS grantId, back, network, kind, day").get(game.id, id, new Date().toISOString()) as { grantId: number | null; back: number; network: string | null; kind: string | null; day: string | null };
+      const row = db.prepare("INSERT INTO takes (game, id, at, back) VALUES (?, ?, ?, 1) ON CONFLICT (game, id) DO UPDATE SET back = back + 1 RETURNING grant_id AS grantId, back, network, kind, day, wide").get(game.id, id, new Date().toISOString()) as { grantId: number | null; back: number; network: string | null; kind: string | null; day: string | null; wide: string | null };
       if (row.grantId === null || row.back !== 1) return;
       db.prepare("UPDATE grants SET used = used - 1 WHERE id = ? AND used > 0").run(row.grantId);
-      if (row.network) db.prepare("UPDATE network_use SET n = n - 1 WHERE game = ? AND day = ? AND network = ? AND kind = ? AND n > 0").run(game.id, row.day, row.network, row.kind);
+      for (const which of [row.network, row.wide]) if (which) db.prepare("UPDATE network_use SET n = n - 1 WHERE game = ? AND day = ? AND network = ? AND kind = ? AND n > 0").run(game.id, row.day, which, row.kind);
     });
   }
 

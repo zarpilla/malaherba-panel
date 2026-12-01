@@ -3,6 +3,13 @@ import { isIP } from "node:net";
 // The addresses players come from, as their game's server saw them. What is counted is the network and not the address: a
 // home with IPv6 has 2^64 addresses of its own, so it is its /64; with IPv4, the address. (VERBA has the same.)
 
+/** What an IPv6 customer is given at most, the /48 its network is in; "" with IPv4. It may do WIDE times what a network may (task 0289). */
+export const WIDE = 4;
+export function wideOf(ip: string | undefined): string {
+  const net = networkOf(ip);
+  return net.endsWith("::/64") ? `${net.split(":").slice(0, 3).join(":")}::/48` : "";
+}
+
 /** The network of an address, however it is written; "" when it is not one. */
 export function networkOf(ip: string | undefined): string {
   const plain = (ip ?? "").trim().replace(/%.*$/, "");

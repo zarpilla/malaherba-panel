@@ -1,5 +1,5 @@
 import { db } from "./db.ts";
-import { networkOf } from "./network.ts";
+import { networkOf, WIDE, wideOf } from "./network.ts";
 import { keyed } from "./secret.ts";
 
 // How many of each a network may do a day: in production even when not set, in development only when it is. Networks are
@@ -14,5 +14,7 @@ export function ipAllows(ip: string | undefined, kind: keyof typeof LIMITS): boo
   if (limit === null) return true;
   const day = new Date().toISOString().slice(0, 10);
   db.prepare("DELETE FROM ip_use WHERE day < ?").run(day);
-  return db.prepare("INSERT INTO ip_use (day, ip, kind, n) SELECT ?, ?, ?, 1 WHERE ? > 0 ON CONFLICT (day, ip, kind) DO UPDATE SET n = n + 1 WHERE n < ?").run(day, keyed("ip", `${day} ${networkOf(ip)}`).slice(0, 24), kind, limit, limit).changes > 0;
+  const one = (net: string, most: number) => db.prepare("INSERT INTO ip_use (day, ip, kind, n) SELECT ?, ?, ?, 1 WHERE ? > 0 ON CONFLICT (day, ip, kind) DO UPDATE SET n = n + 1 WHERE n < ?").run(day, keyed("ip", `${day} ${net}`).slice(0, 24), kind, most, most).changes > 0;
+  const wide = wideOf(ip);
+  return one(networkOf(ip), limit) && (!wide || one(wide, limit * WIDE));
 }
