@@ -23,6 +23,7 @@ test("the demo, and what an email adds, once for each mailbox and each player", 
   acc.confirmEmail(q, "roser@gmail.com");
   assert.deepEqual(v.left(q.id), { orders: 10, voice: 0, drawings: 0 });
   acc.deleteAccount(p.id);
+  acc.deleteAccount(q.id); // (the mailbox was its, by now)
   const again = acc.anonymousPlayer().player;
   acc.confirmEmail(again, "r.o.s.e.r@gmail.com");
   assert.equal(v.left(again.id)!.voice, 0, "deleting the account is no second demo");
