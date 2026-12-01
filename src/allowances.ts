@@ -42,6 +42,9 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS takes (game TEXT NOT NULL, id TEXT NOT NULL, grant_id INTEGER, at TEXT NOT NULL, back INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (game, id));
 `);
 
+// Until when an entitlement has been paid, when it is paid for (task 0272): the days of grace past it give no new month.
+if (!(db.prepare("PRAGMA table_info(entitlements)").all() as { name: string }[]).some((x) => x.name === "paid")) db.exec("ALTER TABLE entitlements ADD COLUMN paid TEXT");
+
 /** A date some months later: the same day, or the last of a shorter month. */
 export function addMonths(iso: string, n: number): string {
   const d = new Date(iso);
@@ -57,6 +60,7 @@ interface Entitlement {
   source: string;
   starts: string;
   ends: string | null;
+  paid: string | null;
 }
 
 /** It ends then, and what was left of it is over then too. */
@@ -104,7 +108,7 @@ export function allowancesOf(game: Game) {
   const giveExtra = (playerId: string, kind: string, n: number) => grant(playerId, kind, `extra:${randomUUID()}`, n, new Date().toISOString(), null);
 
   const entitlementOf = (playerId: string, at: string) =>
-    db.prepare("SELECT id, source, starts, ends FROM entitlements WHERE game = ? AND player_id = ? AND starts <= ? AND (ends IS NULL OR ends > ?) ORDER BY starts LIMIT 1").get(game.id, playerId, at, at) as Entitlement | undefined;
+    db.prepare("SELECT id, source, starts, ends, paid FROM entitlements WHERE game = ? AND player_id = ? AND starts <= ? AND (ends IS NULL OR ends > ?) ORDER BY starts LIMIT 1").get(game.id, playerId, at, at) as Entitlement | undefined;
 
   const isSubscriber = (playerId: string | null | undefined, at = new Date().toISOString()) => !!playerId && !!entitlementOf(playerId, at);
 
@@ -133,7 +137,9 @@ export function allowancesOf(game: Game) {
     const day = at.slice(0, 10);
     const until = (end: string) => (e.ends && e.ends < end ? e.ends : end);
     for (const k of game.kinds) {
-      if (k.subscriberPer === "month") grant(playerId, k.id, `${e.id}:month ${month}`, amount("subscriber", k.id), addMonths(e.starts, month), until(addMonths(e.starts, month + 1)));
+      // (half a day: what Stripe and we take for the same moment)
+      const unpaid = e.paid !== null && Date.parse(addMonths(e.starts, month)) > Date.parse(e.paid) - 43_200_000;
+      if (k.subscriberPer === "month") grant(playerId, k.id, `${e.id}:month ${month}`, unpaid ? 0 : amount("subscriber", k.id), addMonths(e.starts, month), until(addMonths(e.starts, month + 1)));
       else grant(playerId, k.id, `${e.id}:${day}`, amount("subscriber", k.id), `${day}T00:00:00.000Z`, until(new Date(Date.parse(day) + 86_400_000).toISOString()));
     }
   }

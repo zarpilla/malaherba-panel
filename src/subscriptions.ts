@@ -242,7 +242,7 @@ export async function sync(id: string): Promise<void> {
       entitlement = a.entitle(playerId, "stripe", now.started, until);
     }
     if (until) {
-      db.prepare("UPDATE entitlements SET ends = ? WHERE id = ?").run(until, entitlement);
+      db.prepare("UPDATE entitlements SET ends = ?, paid = ? WHERE id = ?").run(until, now.status === "past_due" ? now.periodStart : now.periodEnd, entitlement);
       if (until <= new Date().toISOString()) endEntitlement(entitlement, until);
     } else endEntitlement(entitlement, ends ?? new Date().toISOString());
     db.prepare(

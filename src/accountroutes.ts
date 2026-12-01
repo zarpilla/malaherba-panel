@@ -1,5 +1,5 @@
 import express from "express";
-import { anonymousPlayer, cleanEmail, closeSession, confirmEmail, deleteAccount, emailOf, everythingOf, isAnonymous, namedPlayer, newCode, renamePlayer, setNews, takeCode, throwaway, wantsNews, type Player } from "./accounts.ts";
+import { anonymousPlayer, cleanEmail, closeSession, confirmEmail, deleteAccount, emailOf, everythingOf, isAnonymous, namedPlayer, newCode, renamePlayer, setNews, takeCode, throwaway, wantsNews, wouldReplaceEmail, type Player } from "./accounts.ts";
 import { allowancesOf, grantsOf, standing } from "./allowances.ts";
 import { bearer, clientIp, playerIp, fromGame, fromPlayer } from "./gameauth.ts";
 import type { Game } from "./games.ts";
@@ -72,7 +72,9 @@ accountRoutes.post("/email/confirm", fromPlayer((player, g, req, res) => {
   const email = cleanEmail(req.body?.email);
   if (!ipAllows(clientIp(req), "tries")) return res.status(429).json({ error: "account.tooMany" });
   if (!email || !takeCode(email, player.id, "signin", digits(req.body?.code))) return res.status(400).json({ error: "account.badCode" });
-  const out = confirmEmail(player, email);
+  // (said only to who has shown that the address is theirs)
+  if (wouldReplaceEmail(player.id, email)) return res.status(409).json({ error: "account.hasEmail" });
+  const out = confirmEmail(player, email, bearer(req));
   res.json({ ...accountOf(out.player, g, playerIp(req)), ...(out.token ? { token: out.token } : {}), merged: out.merged });
 }));
 

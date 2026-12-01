@@ -233,6 +233,28 @@ test("the account is not deleted while it will be charged", async () => {
   assert.equal(await tell("customer.subscription.deleted", sub), 200);
 });
 
+test("the days of grace give no month that is not paid (task 0272)", async () => {
+  const { p, sub } = await bought();
+  const item = sub.items.data[0];
+  const { addMonths, allowancesOf } = await import("../src/allowances.ts");
+  const a = allowancesOf(GAMES[0]);
+  await s.post("/service/take", { id: "take-grace-1", player: p.id, kind: "orders" });
+  // The next month is being charged, and the payment fails.
+  const start = item.current_period_start;
+  const next = Math.floor(Date.parse(addMonths(new Date(start * 1000).toISOString(), 1)) / 1000);
+  Object.assign(item, { current_period_start: next, current_period_end: next + 30 * DAY });
+  sub.status = "past_due";
+  assert.equal(await tell("invoice.payment_failed", { parent: { subscription_details: { subscription: sub.id } } }), 200);
+  const then = new Date((next + 3600) * 1000).toISOString();
+  assert.equal(a.isSubscriber(p.id, then), true, "still in, for the days of grace");
+  const demo = a.balance(p.id, then).orders;
+  assert.ok(demo <= 40, String(demo));
+  // Paid at last: the whole month.
+  sub.status = "active";
+  await tell("invoice.paid", { parent: { subscription_details: { subscription: sub.id } } });
+  assert.equal(a.balance(p.id, then).orders, demo + 1500);
+});
+
 test("in the panel: who pays and what it makes; with no Stripe, nothing is sold", async () => {
   const me = { Cookie: (await s.call("POST", "/api/login", { password: PASSWORD })).headers.get("set-cookie")!.split(";")[0] };
   const { p, sub } = await bought();

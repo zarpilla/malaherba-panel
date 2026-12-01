@@ -75,6 +75,14 @@ export function playerOfSession(token: string): Player | null {
   return { id: row.id, name: row.name };
 }
 
+/** Signs every other browser of a player out, and the links to come in as them are void. */
+export function closeOtherSessions(playerId: string, token: string) {
+  db.prepare("DELETE FROM sessions WHERE player_id = ? AND hash <> ?").run(playerId, keyed("session", token));
+  for (const f of onSignOut) f(playerId);
+}
+/** What else lets someone in as a player says how to void it (the handoffs). */
+export const onSignOut: ((playerId: string) => void)[] = [];
+
 /** Signs this browser out. */
 export function closeSession(token: string) {
   db.prepare("DELETE FROM sessions WHERE hash = ?").run(keyed("session", token));
@@ -108,7 +116,8 @@ export function namedPlayer(name: string): { player: Player; token: string } | n
 export function adopt(game: string, player: Player, token: string): Player | null {
   return together(() => {
     const known = db.prepare("SELECT id, name, adopted_by AS by FROM players WHERE id = ?").get(player.id) as (Player & { by: string | null }) | undefined;
-    if (known && known.by !== game) return null;
+    // (with an email, they come in with it: an old token that was signed out must not come back)
+    if (known && (known.by !== game || emailOf(player.id))) return null;
     let name = known?.name ?? player.name;
     if (!known) while (!db.prepare("INSERT OR IGNORE INTO players (id, name, adopted_by, created_at) VALUES (?, ?, ?, ?)").run(player.id, name, game, now()).changes) name = `${player.name.slice(0, 18)} ${randomInt(100, 100_000)}`;
     db.prepare("INSERT OR IGNORE INTO sessions (hash, player_id, created_at, used_on) VALUES (?, ?, ?, ?)").run(keyed("session", token), player.id, now(), now().slice(0, 10));
@@ -157,6 +166,9 @@ export function throwaway(email: string): boolean {
 export const emailOf = (playerId: string) => (db.prepare("SELECT subject FROM identities WHERE kind = 'email' AND player_id = ?").get(playerId) as { subject: string } | undefined)?.subject ?? null;
 const playerOfEmail = (email: string) => (db.prepare("SELECT player_id AS id FROM identities WHERE kind = 'email' AND subject = ?").get(email) as { id: string } | undefined)?.id ?? null;
 
+/** An account keeps its email (task 0271): with only a session of it, another cannot take its place. */
+export const wouldReplaceEmail = (playerId: string, email: string) => emailOf(playerId) !== null && playerOfEmail(email) === null;
+
 export type Purpose = "signin" | "delete";
 
 /** A code for this address, asked for by this player; null when too many were sent to it today. The one before is void. */
@@ -185,14 +197,17 @@ export function takeCode(email: string, playerId: string, purpose: Purpose, code
 /**
  * The email was confirmed by this player. New: it becomes theirs (instead of the one they had). Someone's already: this
  * browser signs in as them, and what a player with no email of their own had in the games goes to the account (each game is told: events.ts).
+ * Whoever was in as this player before the email was theirs is signed out (`session`: the one that stays): the city may have
+ * been opened with someone else's link (task 0270).
  * Returns who this browser is now, with a token when that changed.
  */
-export function confirmEmail(player: Player, email: string): { player: Player; token?: string; merged: boolean } {
+export function confirmEmail(player: Player, email: string, session?: string): { player: Player; token?: string; merged: boolean } {
   return together(() => {
     const theirs = playerOfEmail(email);
     if (!theirs) {
       db.prepare("DELETE FROM identities WHERE kind = 'email' AND player_id = ?").run(player.id);
       db.prepare("INSERT INTO identities (kind, subject, player_id, created_at) VALUES ('email', ?, ?, ?)").run(email, player.id, now());
+      if (session) closeOtherSessions(player.id, session);
       return { player, merged: false };
     }
     if (theirs === player.id) return { player, merged: false };
