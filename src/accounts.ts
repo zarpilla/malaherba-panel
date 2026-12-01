@@ -148,13 +148,15 @@ export function cleanEmail(raw: unknown): string | null {
   return s.length <= 254 && /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(s) ? s : null;
 }
 
-/** The mailbox behind an address, however it is written ("a.b+x@gmail.com" is "ab@gmail.com"): the demo is given to it once. */
+/** The mailbox behind an address, however it is written ("a.b+x@gmail.com" is "ab@gmail.com"): it has one account, and one demo. */
 export function mailboxOf(email: string): string {
   const at = email.lastIndexOf("@");
-  let user = email.slice(0, at).replace(/\+.*$/, "");
+  const all = email.slice(0, at);
   let host = email.slice(at + 1);
   if (host === "googlemail.com") host = "gmail.com";
+  let user = all.replace(/\+.*$/, "");
   if (host === "gmail.com") user = user.replaceAll(".", "");
+  if (!user) user = all; // ("+a@" and "+b@" are not one)
   return `${user}@${host}`;
 }
 
@@ -182,8 +184,25 @@ export function throwaway(email: string): boolean {
   return parts.some((_, i) => THROWAWAY.has(parts.slice(i).join(".")) || extra.includes(parts.slice(i).join(".")));
 }
 
+// The mailbox of each email, that only one account has (task 0279). Those from before: the first of each mailbox has it, and
+// any other goes on as it was, by its own address.
+if (!(db.prepare("PRAGMA table_info(identities)").all() as { name: string }[]).some((c) => c.name === "mailbox"))
+  together(() => {
+    db.exec("ALTER TABLE identities ADD COLUMN mailbox TEXT");
+    const seen = new Set<string>();
+    for (const { subject } of db.prepare("SELECT subject FROM identities WHERE kind = 'email' ORDER BY created_at, rowid").all() as { subject: string }[]) {
+      const mailbox = mailboxOf(subject);
+      if (seen.has(mailbox)) continue;
+      seen.add(mailbox);
+      db.prepare("UPDATE identities SET mailbox = ? WHERE kind = 'email' AND subject = ?").run(mailbox, subject);
+    }
+  });
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS identities_mailbox ON identities (kind, mailbox)");
+
 export const emailOf = (playerId: string) => (db.prepare("SELECT subject FROM identities WHERE kind = 'email' AND player_id = ?").get(playerId) as { subject: string } | undefined)?.subject ?? null;
-const playerOfEmail = (email: string) => (db.prepare("SELECT player_id AS id FROM identities WHERE kind = 'email' AND subject = ?").get(email) as { id: string } | undefined)?.id ?? null;
+/** Whose an address is: theirs as it is written, or else of the same mailbox (task 0279). */
+const playerOfEmail = (email: string) =>
+  (db.prepare("SELECT player_id AS id FROM identities WHERE kind = 'email' AND (subject = ? OR mailbox = ?) ORDER BY subject = ? DESC LIMIT 1").get(email, mailboxOf(email), email) as { id: string } | undefined)?.id ?? null;
 
 /** An account keeps its email (task 0271): with only a session of it, another cannot take its place. */
 export const wouldReplaceEmail = (playerId: string, email: string) => emailOf(playerId) !== null && playerOfEmail(email) === null;
@@ -231,7 +250,7 @@ export function confirmEmail(player: Player, email: string, session?: string): {
     const theirs = playerOfEmail(email);
     if (!theirs) {
       db.prepare("DELETE FROM identities WHERE kind = 'email' AND player_id = ?").run(player.id);
-      db.prepare("INSERT INTO identities (kind, subject, player_id, created_at) VALUES ('email', ?, ?, ?)").run(email, player.id, now());
+      db.prepare("INSERT INTO identities (kind, subject, player_id, created_at, mailbox) VALUES ('email', ?, ?, ?, ?)").run(email, player.id, now(), mailboxOf(email));
       if (session) closeOtherSessions(player.id, session);
       return { player, merged: false };
     }

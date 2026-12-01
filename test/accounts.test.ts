@@ -1,4 +1,9 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { codeTo, start } from "./setup.ts";
 
@@ -192,4 +197,42 @@ test("whoever asks for someone else's codes does not use up the owner's (task 02
 
 test("the domain someone owns", () => {
   for (const [email, domain] of [["a@gmail.com", null], ["a@googlemail.com", null], ["a@mine.example", "mine.example"], ["a@x.y.mine.example", "mine.example"], ["a@x.mine.co.uk", "mine.co.uk"], ["a@mine.cat", "mine.cat"], ["a@hotmail.co.uk", null]] as const) assert.equal(a.domainOf(email), domain, email);
+});
+
+test("a mailbox has one account, however it is written (task 0279)", async () => {
+  const confirm = async (email: string) => {
+    const p = (await s.post("/account/new")).body;
+    await s.post("/account/email", { email }, p.token);
+    return { guest: p.id, ...(await s.post("/account/email/confirm", { email, code: codeTo(email.replace(/[+.]/g, "\\$&")) }, p.token)).body };
+  };
+  const first = await confirm("jordi@mailbox.example");
+  assert.equal(first.id, first.guest);
+  const plus = await confirm("jordi+more@mailbox.example");
+  assert.equal(plus.id, first.id);
+  assert.equal(plus.merged, true);
+  assert.equal(plus.email, "jordi@mailbox.example", "the address is still the one that was written first");
+  assert.notEqual((await confirm("jor.di@mailbox.example")).id, first.id, "dots, only in Gmail");
+  const g = await confirm("an.na+x@googlemail.com");
+  assert.equal(g.email, "an.na+x@googlemail.com");
+  assert.equal((await confirm("anna@gmail.com")).id, g.id);
+  assert.notEqual((await confirm("+a@mailbox.example")).id, (await confirm("+b@mailbox.example")).id, "nothing before the +");
+  // Its own, written in another way: nothing changes.
+  const p = a.anonymousPlayer().player;
+  a.confirmEmail(p, "own@mailbox.example");
+  assert.equal(a.wouldReplaceEmail(p.id, "own+x@mailbox.example"), false);
+  assert.equal(a.confirmEmail(p, "own+x@mailbox.example").player.id, p.id);
+  assert.equal(a.emailOf(p.id), "own@mailbox.example");
+  assert.throws(() => db.prepare("INSERT INTO identities (kind, subject, player_id, created_at, mailbox) VALUES ('email', 'own+z@mailbox.example', ?, 'x', 'own@mailbox.example')").run(a.anonymousPlayer().player.id), /UNIQUE/);
+});
+
+test("a database of before, with two accounts of a mailbox, starts", () => {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), "panel-old-")), "panel.db");
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE players (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, anonymous INTEGER NOT NULL DEFAULT 0, adopted_by TEXT, created_at TEXT NOT NULL);
+    CREATE TABLE identities (kind TEXT NOT NULL, subject TEXT NOT NULL, player_id TEXT NOT NULL REFERENCES players(id), created_at TEXT NOT NULL, PRIMARY KEY (kind, subject));
+    INSERT INTO players (id, name, created_at) VALUES ('1', 'One', 'x'), ('2', 'Two', 'x');
+    INSERT INTO identities VALUES ('email', 'a@b.cat', '1', '2026-01-01'), ('email', 'a+x@b.cat', '2', '2026-01-02');`);
+  old.close();
+  const code = `const a = await import("./src/accounts.ts"); const as = (e) => a.confirmEmail(a.anonymousPlayer().player, e).player.id; console.log(["a@b.cat", "a+x@b.cat", "a+new@b.cat"].map(as).join());`;
+  for (let i = 0; i < 2; i++) assert.equal(execFileSync(process.execPath, ["--input-type=module-typescript", "-e", code], { env: { ...process.env, DB_FILE: file }, encoding: "utf8", cwd: path.resolve(import.meta.dirname, "..") }).trim(), "1,2,1");
 });
