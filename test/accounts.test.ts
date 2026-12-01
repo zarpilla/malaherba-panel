@@ -176,3 +176,20 @@ test("an email is not replaced with only a session (task 0271)", async () => {
   assert.equal(a.emailOf(p.id), "mine@example.com");
   assert.equal((await confirm("mine@example.com")).status, 200, "its own, again");
 });
+
+test("whoever asks for someone else's codes does not use up the owner's (task 0276)", () => {
+  const stranger = a.anonymousPlayer().player;
+  const owner = a.anonymousPlayer().player;
+  for (let i = 0; i < a.CODES_A_DAY; i++) assert.ok(a.newCode("locked@example.com", stranger.id, "signin", "8.8.8.8"));
+  assert.equal(a.newCode("locked@example.com", stranger.id, "signin", "8.8.8.8"), null);
+  assert.equal(a.newCode("locked@example.com", a.anonymousPlayer().player.id, "signin", "8.8.8.8"), null, "nor as another player");
+  assert.ok(a.newCode("locked@example.com", owner.id, "signin", "7.7.7.7"));
+  let sent = a.CODES_A_DAY + 1;
+  for (let i = 0; i < 99; i++) if (a.newCode("locked@example.com", stranger.id, "signin", `6.6.6.${i}`)) sent++;
+  assert.equal(sent, a.CODES_A_MAILBOX, "and the mailbox is not flooded");
+  assert.ok(a.newCode("locked@example.com", owner.id, "delete", "8.8.8.8"), "the account can still be deleted");
+});
+
+test("the domain someone owns", () => {
+  for (const [email, domain] of [["a@gmail.com", null], ["a@googlemail.com", null], ["a@mine.example", "mine.example"], ["a@x.y.mine.example", "mine.example"], ["a@x.mine.co.uk", "mine.co.uk"], ["a@mine.cat", "mine.cat"], ["a@hotmail.co.uk", null]] as const) assert.equal(a.domainOf(email), domain, email);
+});

@@ -62,7 +62,7 @@ accountRoutes.post("/email", fromPlayer((player, _g, req, res) => {
   if (!email) return res.status(400).json({ error: "account.badEmail" });
   if (throwaway(email)) return res.status(400).json({ error: "account.throwaway" });
   if (!ipAllows(clientIp(req), "emails")) return res.status(429).json({ error: "account.tooMany" });
-  const code = newCode(email, player.id, "signin");
+  const code = newCode(email, player.id, "signin", clientIp(req));
   if (!code) return res.status(429).json({ error: "account.tooMany" });
   mail(email, "signin", code, req.body?.locale);
   res.json({ ok: true });

@@ -160,3 +160,15 @@ test("limits: those of the plan, and a player's own", async () => {
   assert.equal((await s.post("/service/plans", { players: [1] })).status, 400);
   assert.ok(!Object.keys((await s.get("/service/settings")).body.settings).some((k) => k.startsWith("limit.")));
 });
+
+test("a domain of one's own is given so many demos (task 0277)", () => {
+  setSetting(VERBA, "demosPerDomain", 2);
+  const orders = (email: string) => {
+    const p = acc.anonymousPlayer().player;
+    acc.confirmEmail(p, email);
+    return v.left(p.id)!.orders;
+  };
+  assert.deepEqual(["a@own.test", "b@own.test", "c@own.test", "d@sub.own.test"].map(orders), [40, 40, 10, 10]);
+  assert.deepEqual(["one1@gmail.com", "one2@gmail.com", "one3@gmail.com"].map(orders), [40, 40, 40]);
+  setSetting(VERBA, "demosPerDomain", null);
+});

@@ -198,8 +198,16 @@ export function entitledUntil(s: { status: string; periodStart: string; periodEn
   return null;
 }
 
-/** How a subscription is now, from Stripe, and the player's entitlement like it. */
-export async function sync(id: string): Promise<void> {
+/** How a subscription is now, from Stripe, and the player's entitlement like it. One at a time each: an answer of before never goes over a later one. */
+const syncing = new Map<string, Promise<void>>();
+export function sync(id: string): Promise<void> {
+  const run = (syncing.get(id) ?? Promise.resolve()).catch(() => {}).then(() => ask(id));
+  syncing.set(id, run);
+  const done = () => void (syncing.get(id) === run && syncing.delete(id));
+  run.then(done, done);
+  return run;
+}
+async function ask(id: string): Promise<void> {
   if (!/^sub_[A-Za-z0-9_]+$/.test(id)) return;
   let s;
   try {

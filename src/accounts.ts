@@ -1,16 +1,21 @@
 import { randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { db, together } from "./db.ts";
 import { tell } from "./events.ts";
+import { networkOf } from "./network.ts";
 import { keyed } from "./secret.ts";
 
 // Accounts (task 0173). A player exists from the moment the game opens, with a name of the server's; later they add an
 // email, confirmed with a code of 6 digits typed in the game, and the city stays theirs. Kept apart: the player, the
 // sessions that sign as them, and their identities (an email today; itch.io or Steam some day).
 
-/** How long a code lasts, how many wrong tries it stands, and how many are sent to an address a day. */
+/**
+ * How long a code lasts, how many wrong tries it stands, and how many are sent to an address a day: for whoever asks from a
+ * network, and in all. One who asks for someone else's uses up their own, not the owner's (task 0276).
+ */
 export const CODE_MINUTES = 10;
 export const CODE_TRIES = 5;
 export const CODES_A_DAY = 8;
+export const CODES_A_MAILBOX = 24;
 const now = () => new Date().toISOString();
 const inMinutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString();
 
@@ -153,6 +158,20 @@ export function mailboxOf(email: string): string {
   return `${user}@${host}`;
 }
 
+/** Where anyone has their mail: what is of the whole domain is not counted there. */
+const EVERYONES = new Set(
+  "gmail.com outlook.com hotmail.com live.com msn.com outlook.es hotmail.es hotmail.fr hotmail.it hotmail.co.uk live.co.uk yahoo.com yahoo.es yahoo.fr yahoo.it yahoo.de yahoo.co.uk ymail.com icloud.com me.com mac.com proton.me protonmail.com pm.me tutanota.com tuta.io fastmail.com gmx.com gmx.de gmx.net web.de t-online.de mail.com aol.com zoho.com orange.fr free.fr laposte.net wanadoo.fr libero.it tiscali.it virgilio.it telefonica.net movistar.es ono.com riseup.net disroot.org posteo.de mailbox.org yandex.com mail.ru qq.com 163.com naver.com xtec.cat gencat.cat tinet.cat".split(" "),
+);
+/** The domain someone has to own to make addresses of it (a name under co.uk and the like too); null where anyone has theirs. */
+export function domainOf(email: string): string | null {
+  const host = mailboxOf(email).split("@")[1];
+  if (EVERYONES.has(host)) return null;
+  const parts = host.split(".");
+  const second = parts.length > 2 && parts.at(-1)!.length === 2 && /^(com?|org|net|edu|gov|gob|gub|ac|nom|ne|or|sch|ltd|plc|me)$/.test(parts.at(-2)!);
+  const domain = parts.slice(second ? -3 : -2).join(".");
+  return EVERYONES.has(domain) ? null : domain;
+}
+
 /** Addresses for ten minutes; more in EMAIL_BLOCKED (domains, with commas). */
 const THROWAWAY = new Set(
   "10minutemail.com 20minutemail.com anonbox.net burnermail.io discard.email dispostable.com dropmail.me emailondeck.com fakeinbox.com getairmail.com getnada.com grr.la guerrillamail.biz guerrillamail.com guerrillamail.de guerrillamail.net guerrillamail.org guerrillamailblock.com inboxkitten.com mail.tm mailcatch.com maildrop.cc mailinator.com mailnesia.com mailsac.com mintemail.com moakt.com mohmal.com mytemp.email nada.email sharklasers.com spam4.me spamgourmet.com temp-mail.io temp-mail.org tempail.com tempmail.com tempmailo.com tempr.email throwawaymail.com trashmail.com trashmail.de yopmail.com yopmail.fr yopmail.net".split(" "),
@@ -171,14 +190,20 @@ export const wouldReplaceEmail = (playerId: string, email: string) => emailOf(pl
 
 export type Purpose = "signin" | "delete";
 
-/** A code for this address, asked for by this player; null when too many were sent to it today. The one before is void. */
-export function newCode(email: string, playerId: string, purpose: Purpose): string | null {
+/**
+ * A code for this address, asked for by this player; null when too many were sent to it today. The one before is void.
+ * `ip`: where they ask from. The account's own code to delete it is counted apart: nobody else can ask for one.
+ */
+export function newCode(email: string, playerId: string, purpose: Purpose, ip?: string): string | null {
   const who = keyed("mailbox", mailboxOf(email));
   const day = now().slice(0, 10);
   db.prepare("DELETE FROM email_sends WHERE day < ?").run(day);
   db.prepare("DELETE FROM email_codes WHERE expires < ?").run(now());
-  const sent = db.prepare("INSERT INTO email_sends (day, who, n) VALUES (?, ?, 1) ON CONFLICT (day, who) DO UPDATE SET n = n + 1 WHERE n < ?").run(day, who, CODES_A_DAY);
-  if (!sent.changes) return null;
+  const count = (whose: string, most: number) =>
+    db.prepare("INSERT INTO email_sends (day, who, n) VALUES (?, ?, 1) ON CONFLICT (day, who) DO UPDATE SET n = n + 1 WHERE n < ?").run(day, whose, most).changes > 0;
+  if (purpose === "delete") {
+    if (!count(`${who} delete`, CODES_A_DAY)) return null;
+  } else if (!count(`${who} ${keyed("code network", `${day} ${networkOf(ip)}`).slice(0, 24)}`, CODES_A_DAY) || !count(who, CODES_A_MAILBOX)) return null;
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   db.prepare("INSERT OR REPLACE INTO email_codes (who, player_id, purpose, hash, expires, tries) VALUES (?, ?, ?, ?, ?, 0)").run(keyed("email", email), playerId, purpose, keyed("code", `${email} ${playerId} ${purpose} ${code}`), inMinutes(CODE_MINUTES));
   return code;

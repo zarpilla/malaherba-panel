@@ -15,6 +15,7 @@ const { db } = await import("../src/db.ts");
 const { form, notice } = await import("../src/stripe.ts");
 const subs = await import("../src/subscriptions.ts");
 const { GAMES } = await import("../src/games.ts");
+(await import("../src/settings.ts")).setSetting(GAMES[0], "demosPerDomain", 1000); // (they are all of example.com)
 const VERBA = GAMES[0];
 const BACK = "https://verba.malaherbasoft.cat/";
 const DAY = 86_400;
@@ -231,6 +232,14 @@ test("the account is not deleted while it will be charged", async () => {
   assert.equal((await del()).status, 200);
   for (const t of ["subscriptions", "customers", "checkouts", "entitlements"]) assert.equal(db.prepare(`SELECT 1 FROM ${t} WHERE player_id = ?`).get(p.id), undefined, t);
   assert.equal(await tell("customer.subscription.deleted", sub), 200);
+});
+
+test("one sync at a time: an old answer does not go over a new one (task 0278)", async () => {
+  const { p, sub } = await bought();
+  const first = subs.sync(sub.id);
+  sub.status = "canceled";
+  await Promise.all([first, subs.sync(sub.id), subs.sync(sub.id)]);
+  assert.equal((await account(p)).subscriber, false);
 });
 
 test("the days of grace give no month that is not paid (task 0272)", async () => {
