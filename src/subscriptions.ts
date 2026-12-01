@@ -33,7 +33,13 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS subscriptions_of ON subscriptions (player_id, game);
 `);
+// Whose money it is, of each subscription (task 0286).
+if (!(db.prepare("PRAGMA table_info(subscriptions)").all() as { name: string }[]).some((c) => c.name === "customer")) db.exec("ALTER TABLE subscriptions ADD COLUMN customer TEXT");
+// Players who are no more and had a page to pay (task 0287): the page is closed, and what is paid on it is cancelled. Only
+// those deleted here: one this database just does not know may be another's, or come after a copy that was put back.
+db.exec("CREATE TABLE IF NOT EXISTS gone_payers (player_id TEXT NOT NULL, session TEXT NOT NULL, closed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (player_id, session))");
 onForget.push((playerId) => {
+  db.prepare("INSERT OR IGNORE INTO gone_payers (player_id, session) SELECT player_id, session FROM checkouts WHERE player_id = ?").run(playerId);
   for (const t of ["subscriptions", "checkouts", "customers"]) db.prepare(`DELETE FROM ${t} WHERE player_id = ?`).run(playerId);
 });
 
@@ -119,7 +125,11 @@ const langOf = (raw: unknown) => LOCALES.find((l) => l === String(raw ?? "").spl
 const pageLocale = (raw: unknown) => ({ en: "en", ca: "es", es: "es" })[langOf(raw)];
 
 /** Stripe's page to pay on. `error`: why not. */
-export async function checkout(g: Game, p: Player, back: string, locale?: unknown): Promise<{ url: string } | { error: string }> {
+export function checkout(g: Game, p: Player, back: string, locale?: unknown): Promise<{ url: string } | { error: string }> {
+  // (one at a time: two at once would open two pages, task 0286)
+  return inTurn(`checkout ${g.id} ${p.id}`, () => openPage(g, p, back, locale));
+}
+async function openPage(g: Game, p: Player, back: string, locale?: unknown): Promise<{ url: string } | { error: string }> {
   const email = emailOf(p.id);
   if (!email) return { error: "account.noEmail" };
   if (isLive(subscriptionOf(g, p.id))) return { error: "billing.already" };
@@ -128,7 +138,15 @@ export async function checkout(g: Game, p: Player, back: string, locale?: unknow
   if (open) {
     const before = await checked(g, p, open.session);
     if (before === "paid") return { error: "billing.already" };
-    if (before === "open") await stripe("POST", `/checkout/sessions/${encodeURIComponent(open.session)}/expire`, {}).catch(() => {});
+    if (before === "open") {
+      try {
+        await expire(open.session);
+      } catch (err) {
+        // (it was being paid, perhaps)
+        if ((await checked(g, p, open.session)) === "paid") return { error: "billing.already" };
+        throw err;
+      }
+    }
   }
   const customer = (db.prepare("SELECT customer FROM customers WHERE player_id = ?").get(p.id) as { customer: string } | undefined)?.customer;
   const session = await stripe(
@@ -148,8 +166,31 @@ export async function checkout(g: Game, p: Player, back: string, locale?: unknow
     },
     randomUUID(),
   );
+  // (the account may have been deleted meanwhile)
+  if (!db.prepare("SELECT 1 FROM players WHERE id = ?").get(p.id)) {
+    db.prepare("INSERT OR IGNORE INTO gone_payers (player_id, session) VALUES (?, ?)").run(p.id, String(session.id));
+    await closePages().catch(() => {});
+    return { error: "account.noEmail" };
+  }
   db.prepare("INSERT INTO checkouts (player_id, game, session) VALUES (?, ?, ?) ON CONFLICT (player_id, game) DO UPDATE SET session = excluded.session").run(p.id, g.id, String(session.id));
   return { url: String(session.url) };
+}
+
+const expire = (session: string) => stripe("POST", `/checkout/sessions/${encodeURIComponent(session)}/expire`, {});
+
+/** The pages of players who are no more. */
+export async function closePages(): Promise<void> {
+  if (!stripeOn()) return;
+  for (const { session } of db.prepare("SELECT session FROM gone_payers WHERE closed = 0").all() as { session: string }[]) {
+    try {
+      const s = await stripe("GET", `/checkout/sessions/${encodeURIComponent(session)}`);
+      if (s.status === "open") await expire(session);
+      else if (s.subscription) await sync(idOf(s.subscription)); // paid: it is cancelled there
+    } catch (err) {
+      if (!(err instanceof StripeError) || err.status !== 404) throw err;
+    }
+    db.prepare("UPDATE gone_payers SET closed = 1 WHERE session = ?").run(session);
+  }
 }
 
 /** How a page to pay on ended, asking Stripe. Only the player's own. */
@@ -199,11 +240,13 @@ export function entitledUntil(s: { status: string; periodStart: string; periodEn
 }
 
 /** How a subscription is now, from Stripe, and the player's entitlement like it. One at a time each: an answer of before never goes over a later one. */
-const syncing = new Map<string, Promise<void>>();
-export function sync(id: string): Promise<void> {
-  const run = (syncing.get(id) ?? Promise.resolve()).catch(() => {}).then(() => ask(id));
-  syncing.set(id, run);
-  const done = () => void (syncing.get(id) === run && syncing.delete(id));
+export const sync = (id: string): Promise<void> => inTurn(`sync ${id}`, () => ask(id));
+/** One after another, those of the same name. */
+const turns = new Map<string, Promise<unknown>>();
+function inTurn<T>(name: string, f: () => Promise<T>): Promise<T> {
+  const run = (turns.get(name) ?? Promise.resolve()).catch(() => {}).then(f);
+  turns.set(name, run);
+  const done = () => void (turns.get(name) === run && turns.delete(name));
   run.then(done, done);
   return run;
 }
@@ -227,7 +270,11 @@ async function ask(id: string): Promise<void> {
   const playerId = String(s.metadata?.player ?? "");
   if (!game) return; // not one of ours
   if (!db.prepare("SELECT 1 FROM players WHERE id = ?").get(playerId)) {
-    if (["active", "trialing", "past_due"].includes(String(s.status)) && !s.cancel_at && !s.cancel_at_period_end) console.error(`[stripe] ${id} is of a player who is no more, and still charges: cancel it in Stripe`);
+    if (!["active", "trialing", "past_due"].includes(String(s.status)) || s.cancel_at || s.cancel_at_period_end) return;
+    if (db.prepare("SELECT 1 FROM gone_payers WHERE player_id = ?").get(playerId)) {
+      await stripe("DELETE", `/subscriptions/${encodeURIComponent(id)}`);
+      console.error(`[stripe] ${id} is of a player who deleted their account: it is cancelled, refund it in Stripe`);
+    } else console.error(`[stripe] ${id} is of a player who is no more, and still charges: cancel it in Stripe`);
     return;
   }
   const item = s.items?.data?.[0];
@@ -254,9 +301,9 @@ async function ask(id: string): Promise<void> {
       if (until <= new Date().toISOString()) endEntitlement(entitlement, until);
     } else endEntitlement(entitlement, ends ?? new Date().toISOString());
     db.prepare(
-      `INSERT INTO subscriptions (id, game, player_id, entitlement_id, status, amount, currency, period_start, period_end, cancels, started, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (id) DO UPDATE SET status = excluded.status, amount = excluded.amount, currency = excluded.currency, period_start = excluded.period_start, period_end = excluded.period_end, cancels = excluded.cancels, checked = excluded.checked`,
-    ).run(id, game.id, playerId, entitlement, now.status, Number(item?.price?.unit_amount ?? 0), String(s.currency ?? ""), now.periodStart, now.periodEnd, now.cancels, now.started, new Date().toISOString());
+      `INSERT INTO subscriptions (id, game, player_id, entitlement_id, status, amount, currency, period_start, period_end, cancels, started, checked, customer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET status = excluded.status, amount = excluded.amount, currency = excluded.currency, period_start = excluded.period_start, period_end = excluded.period_end, cancels = excluded.cancels, checked = excluded.checked, customer = excluded.customer`,
+    ).run(id, game.id, playerId, entitlement, now.status, Number(item?.price?.unit_amount ?? 0), String(s.currency ?? ""), now.periodStart, now.periodEnd, now.cancels, now.started, new Date().toISOString(), idOf(s.customer));
     // (a player has one customer: the first that paid; the portal opens it)
     db.prepare("INSERT INTO customers (player_id, customer) VALUES (?, ?) ON CONFLICT DO NOTHING").run(playerId, idOf(s.customer));
   });
@@ -268,8 +315,10 @@ async function ask(id: string): Promise<void> {
 async function moneyBack(charge: { customer?: unknown; created?: unknown }) {
   const customer = idOf(charge.customer);
   const created = date(charge.created);
-  const list = db.prepare(`SELECT ${COLUMNS} FROM subscriptions s WHERE ${LIVE} AND EXISTS (SELECT 1 FROM customers c WHERE c.player_id = s.player_id AND c.customer = ?)`).all(customer) as unknown as Subscription[];
-  for (const s of list) {
+  const list = db.prepare(`SELECT ${COLUMNS} FROM subscriptions s WHERE ${LIVE} AND COALESCE(customer, (SELECT c.customer FROM customers c WHERE c.player_id = s.player_id)) = ?`).all(customer) as unknown as Subscription[];
+  // Of several of one customer, the one whose month was charged then: the others are paid.
+  const gap = (s: Subscription) => Math.abs(Date.parse(s.periodStart) - Date.parse(created));
+  for (const s of list.sort((a, b) => gap(a) - gap(b)).slice(0, 1)) {
     // (of a month of before: the one that goes on is paid)
     if (created < new Date(Date.parse(s.periodStart) - DAY).toISOString()) continue;
     await stripe("DELETE", `/subscriptions/${encodeURIComponent(s.id)}`).catch((err) => {
@@ -297,6 +346,7 @@ export async function heard(n: Record<string, any>): Promise<void> {
 /** Those whose month is over, asked again: a notice may never have come. */
 export async function round(): Promise<void> {
   if (!stripeOn()) return;
+  await closePages().catch((err) => console.error("[stripe]", err instanceof Error ? err.message : err));
   const at = new Date().toISOString();
   const due = db.prepare(`SELECT id FROM subscriptions WHERE ${LIVE} AND (period_end < ? OR cancels < ? OR (status = 'past_due' AND checked < ?))`).all(at, at, new Date(Date.now() - 3_600_000).toISOString()) as { id: string }[];
   for (const { id } of due) await sync(id).catch((err) => console.error("[stripe]", err instanceof Error ? err.message : err));

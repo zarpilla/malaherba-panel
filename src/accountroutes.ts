@@ -1,11 +1,11 @@
 import express from "express";
-import { anonymousPlayer, cleanEmail, closeSession, confirmEmail, deleteAccount, emailOf, everythingOf, isAnonymous, namedPlayer, newCode, renamePlayer, setNews, takeCode, throwaway, wantsNews, wouldReplaceEmail, type Player } from "./accounts.ts";
+import { anonymousPlayer, cleanEmail, closeSession, confirmEmail, deleteAccount, emailOf, everythingOf, isAnonymous, mailboxTaken, namedPlayer, newCode, renamePlayer, setNews, takeCode, throwaway, wantsNews, wouldReplaceEmail, type Player } from "./accounts.ts";
 import { allowancesOf, grantsOf, standing } from "./allowances.ts";
 import { bearer, clientIp, playerIp, fromGame, fromPlayer } from "./gameauth.ts";
 import type { Game } from "./games.ts";
 import { newHandoff, takeHandoff } from "./handoff.ts";
 import { ipAllows } from "./limits.ts";
-import { backUrl, billingOf, checked, checkout, portal, refresh, sells, willBeCharged } from "./subscriptions.ts";
+import { backUrl, billingOf, checked, checkout, closePages, portal, refresh, sells, willBeCharged } from "./subscriptions.ts";
 import { mailEnabled, sendCode } from "./mailer.ts";
 import { setting } from "./settings.ts";
 
@@ -73,6 +73,7 @@ accountRoutes.post("/email/confirm", fromPlayer((player, g, req, res) => {
   if (!ipAllows(clientIp(req), "tries")) return res.status(429).json({ error: "account.tooMany" });
   if (!email || !takeCode(email, player.id, "signin", digits(req.body?.code))) return res.status(400).json({ error: "account.badCode" });
   // (said only to who has shown that the address is theirs)
+  if (mailboxTaken(player.id, email)) return res.status(409).json({ error: "account.sameMailbox" });
   if (wouldReplaceEmail(player.id, email)) return res.status(409).json({ error: "account.hasEmail" });
   const out = confirmEmail(player, email, bearer(req));
   res.json({ ...accountOf(out.player, g, playerIp(req)), ...(out.token ? { token: out.token } : {}), merged: out.merged });
@@ -128,6 +129,8 @@ accountRoutes.post("/delete", fromPlayer((player, _g, req, res) => {
   const email = emailOf(player.id);
   if (email ? !takeCode(email, player.id, "delete", digits(req.body?.code)) : String(req.body?.name ?? "") !== player.name) return res.status(400).json({ error: "account.badCode" });
   deleteAccount(player.id);
+  // (a page to pay left open would be paid for nobody; if Stripe does not answer, the round of every hour tries again)
+  void closePages().catch((err) => console.error("[stripe]", err instanceof Error ? err.message : err));
   console.log("[accounts] an account was deleted");
   res.json({ ok: true });
 }));

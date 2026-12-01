@@ -234,6 +234,54 @@ test("the account is not deleted while it will be charged", async () => {
   assert.equal(await tell("customer.subscription.deleted", sub), 200);
 });
 
+test("one page to pay at a time, and the money that goes back ends what it paid (task 0286)", async () => {
+  const p = await player();
+  const before = new Set(st.s.sessions.keys());
+  const both = await Promise.all([0, 1].map(() => s.post("/account/subscribe", { back: BACK }, p.token)));
+  assert.deepEqual(both.map((r) => r.status), [200, 200]);
+  const mine = [...st.s.sessions.values()].filter((x) => !before.has(x.id));
+  assert.equal(mine.filter((x) => x.status === "open").length, 1);
+  // Two all the same (by hand in Stripe): each is of its own customer.
+  for (const x of mine) (st.pay(x.id), await tell("checkout.session.completed", x));
+  const [one, two] = mine.map((x) => st.s.subs.get(x.subscription)!);
+  await tell("charge.refunded", { customer: two.customer, refunded: true, created: now() });
+  assert.deepEqual([one.status, two.status], ["active", "canceled"]);
+  assert.equal((await account(p)).subscriber, true);
+  await tell("charge.refunded", { customer: one.customer, refunded: true, created: now() });
+  assert.equal((await account(p)).subscriber, false);
+});
+
+test("nobody pays for a deleted account (task 0287)", async () => {
+  const del = async (p: { token: string; email: string }) => {
+    await s.post("/account/delete/code", {}, p.token);
+    return (await s.post("/account/delete", { code: codeTo(p.email) }, p.token)).status;
+  };
+  const page = async () => {
+    const p = await player();
+    await s.post("/account/subscribe", { back: BACK }, p.token);
+    return { p, page: session() };
+  };
+  const a = await page();
+  assert.equal(await del(a.p), 200);
+  for (let i = 0; i < 50 && a.page.status === "open"; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(a.page.status, "expired");
+  // Stripe did not answer, and it was paid in the meantime.
+  const b = await page();
+  st.s.down = true;
+  assert.equal(await del(b.p), 200);
+  await new Promise((r) => setTimeout(r, 50));
+  st.s.down = false;
+  const sub = st.pay(b.page.id);
+  await subs.round();
+  assert.equal(sub.status, "canceled");
+  // One of a player this database never knew is let be.
+  const c = await page();
+  const other = st.pay(c.page.id);
+  other.metadata = { game: "verba", player: "someone-else" };
+  await tell("customer.subscription.updated", other);
+  assert.equal(other.status, "active");
+});
+
 test("one sync at a time: an old answer does not go over a new one (task 0278)", async () => {
   const { p, sub } = await bought();
   const first = subs.sync(sub.id);
