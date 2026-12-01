@@ -200,12 +200,20 @@ if (!(db.prepare("PRAGMA table_info(identities)").all() as { name: string }[]).s
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS identities_mailbox ON identities (kind, mailbox)");
 
 export const emailOf = (playerId: string) => (db.prepare("SELECT subject FROM identities WHERE kind = 'email' AND player_id = ?").get(playerId) as { subject: string } | undefined)?.subject ?? null;
-/** Whose an address is: theirs as it is written, or else of the same mailbox (task 0279). */
-const playerOfEmail = (email: string) =>
-  (db.prepare("SELECT player_id AS id FROM identities WHERE kind = 'email' AND (subject = ? OR mailbox = ?) ORDER BY subject = ? DESC LIMIT 1").get(email, mailboxOf(email), email) as { id: string } | undefined)?.id ?? null;
+/** Whose an address is, as it is written: only with that one does anyone sign in (task 0288). */
+const playerOfEmail = (email: string) => (db.prepare("SELECT player_id AS id FROM identities WHERE kind = 'email' AND subject = ?").get(email) as { id: string } | undefined)?.id ?? null;
+const playerOfMailbox = (email: string) => (db.prepare("SELECT player_id AS id FROM identities WHERE kind = 'email' AND mailbox = ?").get(mailboxOf(email)) as { id: string } | undefined)?.id ?? null;
+/**
+ * The mailbox has someone else's account, under another way of writing it. It has no other (task 0279), and this address does
+ * not sign in to it: not every mail server takes "a+x@" for "a@" (task 0288).
+ */
+export function mailboxTaken(playerId: string, email: string): boolean {
+  const owner = playerOfEmail(email) ? null : playerOfMailbox(email);
+  return owner !== null && owner !== playerId;
+}
 
 /** An account keeps its email (task 0271): with only a session of it, another cannot take its place. */
-export const wouldReplaceEmail = (playerId: string, email: string) => emailOf(playerId) !== null && playerOfEmail(email) === null;
+export const wouldReplaceEmail = (playerId: string, email: string) => emailOf(playerId) !== null && playerOfEmail(email) === null && playerOfMailbox(email) !== playerId;
 
 export type Purpose = "signin" | "delete";
 
@@ -247,7 +255,7 @@ export function takeCode(email: string, playerId: string, purpose: Purpose, code
  */
 export function confirmEmail(player: Player, email: string, session?: string): { player: Player; token?: string; merged: boolean } {
   return together(() => {
-    const theirs = playerOfEmail(email);
+    const theirs = playerOfEmail(email) ?? (playerOfMailbox(email) === player.id ? player.id : null);
     if (!theirs) {
       db.prepare("DELETE FROM identities WHERE kind = 'email' AND player_id = ?").run(player.id);
       db.prepare("INSERT INTO identities (kind, subject, player_id, created_at, mailbox) VALUES ('email', ?, ?, ?, ?)").run(email, player.id, now(), mailboxOf(email));
