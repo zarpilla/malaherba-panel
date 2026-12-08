@@ -71,7 +71,7 @@ test("paying: Stripe's page, with what it has to have", async () => {
   assert.deepEqual({ ...asked.body.subscription_data.metadata }, { game: "verba", player: p.id });
   const a = await account(p);
   assert.deepEqual(a.billing.price, { amount: 800, currency: "eur", interval: "month" });
-  assert.equal(a.billing.gives.orders, 1500);
+  assert.equal(a.billing.gives.inspirations, 430);
   assert.equal(a.billing.limits.cities, 100);
   assert.equal(a.subscriber, false, "opening the page gives nothing");
   // Another page takes the place of the first.
@@ -94,14 +94,14 @@ test("the notice gives the subscription, only if it is Stripe's", async () => {
   let a = await account(p);
   assert.equal(a.subscriber, true);
   assert.equal(a.plan, "subscriber");
-  assert.equal(a.left.orders, 1540);
+  assert.equal(a.left.inspirations, 470);
   assert.equal(a.billing.subscription.cancels, false);
   // Told twice, and others after: the same.
-  await s.post("/service/take", { id: "take-sub-1", player: p.id, kind: "orders" });
+  await s.post("/service/take", { id: "take-sub-1", player: p.id, kind: "inspirations", usd: 0.01 });
   for (const type of ["checkout.session.completed", "customer.subscription.created"]) await tell(type, type.startsWith("c") && type.includes("session") ? session() : { id: session().subscription });
   await tell("invoice.paid", { parent: { subscription_details: { subscription: session().subscription } } });
   a = await account(p);
-  assert.equal(a.left.orders, 1539);
+  assert.equal(a.left.inspirations, 469);
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM entitlements WHERE player_id = ?").get(p.id) as { n: number }).n, 1);
   assert.equal((await s.post("/account/subscribe", { back: BACK }, p.token)).body.error, "billing.already");
   assert.match((await s.post("/account/billing", { back: BACK }, p.token)).body.url, /^https:\/\/billing\.example\/cus_/);
@@ -150,7 +150,7 @@ test("cancelled: until the end of what is paid, and no more", async () => {
   await tell("customer.subscription.deleted", sub);
   a = await account(p);
   assert.equal(a.subscriber, false);
-  assert.equal(a.left.orders, 40, "what the demo had left");
+  assert.equal(a.left.inspirations, 40, "what the demo had left");
   assert.equal(a.billing.subscription, null);
   // It can be subscribed to again, as the same customer.
   await s.post("/account/subscribe", { back: BACK }, p.token);
@@ -172,7 +172,7 @@ test("a payment that fails: some days, then nothing; paid again, it goes on", as
   await tell("invoice.paid", { parent: { subscription_details: { subscription: sub.id } } });
   const a = await account(p);
   assert.equal(a.subscriber, true);
-  assert.equal(a.left.orders, 1540);
+  assert.equal(a.left.inspirations, 470);
   sub.status = "unpaid";
   await tell("customer.subscription.updated", sub);
   assert.equal((await account(p)).subscriber, false);
@@ -295,7 +295,7 @@ test("the days of grace give no month that is not paid (task 0272)", async () =>
   const item = sub.items.data[0];
   const { addMonths, allowancesOf } = await import("../src/allowances.ts");
   const a = allowancesOf(GAMES[0]);
-  await s.post("/service/take", { id: "take-grace-1", player: p.id, kind: "orders" });
+  await s.post("/service/take", { id: "take-grace-1", player: p.id, kind: "inspirations", usd: 0.01 });
   // The next month is being charged, and the payment fails.
   const start = item.current_period_start;
   const next = Math.floor(Date.parse(addMonths(new Date(start * 1000).toISOString(), 1)) / 1000);
@@ -304,12 +304,12 @@ test("the days of grace give no month that is not paid (task 0272)", async () =>
   assert.equal(await tell("invoice.payment_failed", { parent: { subscription_details: { subscription: sub.id } } }), 200);
   const then = new Date((next + 3600) * 1000).toISOString();
   assert.equal(a.isSubscriber(p.id, then), true, "still in, for the days of grace");
-  const demo = a.balance(p.id, then).orders;
+  const demo = a.balance(p.id, then).inspirations;
   assert.ok(demo <= 40, String(demo));
   // Paid at last: the whole month.
   sub.status = "active";
   await tell("invoice.paid", { parent: { subscription_details: { subscription: sub.id } } });
-  assert.equal(a.balance(p.id, then).orders, demo + 1500);
+  assert.equal(a.balance(p.id, then).inspirations, demo + 430);
 });
 
 test("in the panel: who pays and what it makes; with no Stripe, nothing is sold", async () => {

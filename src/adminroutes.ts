@@ -189,7 +189,8 @@ adminRoutes.post(`${PLAYER}/settings`, about(async (g, p, req, res) => {
 
 adminRoutes.post(`${PLAYER}/extra`, about(async (g, p, req, res) => {
   const { kind, n } = (req.body ?? {}) as { kind?: string; n?: unknown };
-  if (!g.kinds.some((k) => k.id === kind) || !Number.isInteger(n) || (n as number) < 1 || (n as number) > 1_000_000) return res.status(400).json({ error: "bad extra" });
+  const k = g.kinds.find((x) => x.id === kind);
+  if (!k || typeof n !== "number" || !(k.perUsd ? n > 0 : Number.isInteger(n) && n >= 1) || n > 1_000_000) return res.status(400).json({ error: "bad extra" });
   allowancesOf(g).giveExtra(p.id, kind!, n as number);
   note(g, `player ${p.id}: ${n} ${kind} more`);
   res.json(await details(g, p));
