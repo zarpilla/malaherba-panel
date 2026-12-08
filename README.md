@@ -24,7 +24,8 @@ owner   ───────────────── panel page ───
 1. Describe it in `src/games.ts`: its kinds (what the AI spends), their amounts and its settings. The panel draws itself.
 2. `GAME_KEY_<ID>` in `.env`, and the same key in the game's server.
 3. In the game: `POST /api/account/new` when someone opens it, `POST /api/service/whois` to know who a token is,
-   `POST /api/service/take` before each thing the AI spends and `/giveback` if it fails, `POST /api/service/spend` with what
+   `POST /api/service/take` before each thing the AI spends (of a kind with `perUsd`, `usd`: what it may cost),
+   `/settle` with what it did cost once it is known, and `/giveback` if it fails, `POST /api/service/spend` with what
    it cost, and `GET /api/service/events?after=<last>` for the accounts that were merged, renamed or deleted.
 4. Optional: `GET /api/panel/stats` (`{stats: [{label, value}]}`) and `GET /api/panel/players/<id>`
    (`{tables: [{title, heads, rows}]}`) in the game's server, with the same key, and `GAME_URL_<ID>` here: the panel shows them.
@@ -89,6 +90,12 @@ hour for the notices that never came. No card ever comes here. The price lives i
 4. Turn on the customer portal (Settings, Billing), with cancelling at the end of the period.
 5. Pay with 4242 4242 4242 4242. On one's own machine, with no address for the webhook:
    `stripe listen --forward-to localhost:8787/api/stripe`; without it, coming back from paying and the hourly round do.
+
+Packs (task 991), paid once: a price in Stripe paid once (not recurring) for each, `STRIPE_PACK_<GAME>_<ID>`
+(`STRIPE_PACK_VERBA_5`, `STRIPE_PACK_VERBA_10`), with the tax code of video games, and in the webhook
+`checkout.session.async_payment_succeeded` as well. Only those with a price are sold; how much each gives is a setting
+(`pack.<id>`). What a pack gives never ends, and whoever buys one stays in their plan. When its money goes back, what is
+left of it is over.
 
 A subscription lasts until the end of what is paid when it is cancelled; when a payment fails, 3 days of the unpaid month; when
 the money of the month goes back (a whole refund, a dispute) it is over, and cancelled in Stripe.

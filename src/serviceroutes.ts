@@ -5,7 +5,7 @@ import { db } from "./db.ts";
 import { eventsAfter } from "./events.ts";
 import { fromGame, playerIp } from "./gameauth.ts";
 import type { Game } from "./games.ts";
-import { forTheGame } from "./settings.ts";
+import { forTheGame, setting } from "./settings.ts";
 import { addSpend } from "./spend.ts";
 import { count, valid, type Ev } from "./stats.ts";
 
@@ -30,12 +30,31 @@ serviceRoutes.post("/adopt", fromGame((g, req, res) => {
 }));
 
 const ID = /^[A-Za-z0-9-]{8,64}$/;
+/** How much of a kind: `usd`, what the AI cost (of a kind spent as that, task 991); otherwise `n`, 1 when not said. Null: not a good one. */
+function amountOf(g: Game, kind: string, body: Record<string, unknown>): number | null {
+  const k = g.kinds.find((x) => x.id === kind);
+  const good = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && x >= 0 && x < 10_000;
+  if (k?.perUsd) return good(body.usd) ? body.usd * (setting(g, k.perUsd) ?? 0) : null;
+  return body.n === undefined ? 1 : good(body.n) ? body.n : null;
+}
 serviceRoutes.post("/take", fromGame((g, req, res) => {
-  const { id, player, kind } = (req.body ?? {}) as Record<string, unknown>;
-  if (typeof id !== "string" || !ID.test(id) || !g.kinds.some((k) => k.id === kind)) return res.status(400).json({ error: "bad take" });
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const { id, player, kind } = body;
+  const n = typeof kind === "string" ? amountOf(g, kind, body) : null;
+  if (typeof id !== "string" || !ID.test(id) || !g.kinds.some((k) => k.id === kind) || n === null) return res.status(400).json({ error: "bad take" });
   if (typeof player !== "string" || !db.prepare("SELECT 1 FROM players WHERE id = ?").get(player)) return res.status(404).json({ error: "no such player" });
   const a = allowancesOf(g);
-  res.json({ taken: a.take(id, player, kind as string, playerIp(req)), left: a.left(player, playerIp(req)), subscriber: a.isSubscriber(player) });
+  res.json({ taken: a.take(id, player, kind as string, playerIp(req), undefined, n), left: a.left(player, playerIp(req)), subscriber: a.isSubscriber(player) });
+}));
+/** What a take did cost, once the call is over: `usd` (or `n`). What it cost in the end, and what is left. */
+serviceRoutes.post("/settle", fromGame((g, req, res) => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const { id, player, kind } = body;
+  const n = typeof kind === "string" ? amountOf(g, kind, body) : null;
+  if (typeof id !== "string" || !ID.test(id) || !g.kinds.some((k) => k.id === kind) || n === null) return res.status(400).json({ error: "bad settle" });
+  if (typeof player !== "string" || !db.prepare("SELECT 1 FROM players WHERE id = ?").get(player)) return res.status(404).json({ error: "no such player" });
+  const a = allowancesOf(g);
+  res.json({ cost: a.settle(id, player, n, playerIp(req)), left: a.left(player, playerIp(req)) });
 }));
 serviceRoutes.post("/giveback", fromGame((g, req, res) => {
   const id = req.body?.id;

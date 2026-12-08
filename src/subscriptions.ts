@@ -5,6 +5,7 @@ import { db, together } from "./db.ts";
 import { gameById, type Game } from "./games.ts";
 import { managed, stripe, StripeError, stripeOn } from "./stripe.ts";
 import { limitsOf, setting } from "./settings.ts";
+import { heardPack, packMoneyBack, packOffer, packRound, packsOf } from "./packs.ts";
 
 // The subscriptions that are paid with Stripe. Stripe is the one that knows: whatever it tells us, what we do is ask it how
 // the subscription is now, and leave the player's entitlement like that. So a notice told twice, late or out of order, or
@@ -99,10 +100,11 @@ export async function priceOf(g: Game): Promise<Price | null> {
 
 /** What the game shows of it all. */
 export async function billingOf(g: Game, playerId: string) {
-  if (!sells(g)) return null;
+  if (!sells(g) && !packsOf(g).length) return null;
   const s = subscriptionOf(g, playerId);
   return {
-    price: await priceOf(g),
+    price: sells(g) ? await priceOf(g) : null,
+    packs: await packOffer(g),
     gives: Object.fromEntries(g.kinds.map((k) => [k.id, setting(g, `subscriber.${k.id}`, playerId) ?? 0])),
     per: Object.fromEntries(g.kinds.map((k) => [k.id, k.subscriberPer])),
     limits: limitsOf(g, "subscriber", playerId),
@@ -186,6 +188,7 @@ export async function closePages(): Promise<void> {
       const s = await stripe("GET", `/checkout/sessions/${encodeURIComponent(session)}`);
       if (s.status === "open") await expire(session);
       else if (s.subscription) await sync(idOf(s.subscription)); // paid: it is cancelled there
+      else if (s.mode === "payment" && s.payment_status === "paid") console.error(`[stripe] ${session}: a pack paid by a player who deleted their account: refund it in Stripe`);
     } catch (err) {
       if (!(err instanceof StripeError) || err.status !== 404) throw err;
     }
@@ -333,20 +336,25 @@ async function moneyBack(charge: { customer?: unknown; created?: unknown }) {
 export async function heard(n: Record<string, any>): Promise<void> {
   const type = String(n.type ?? "");
   const o = n.data?.object ?? {};
+  if (await heardPack(type, o)) return;
   if (type.startsWith("customer.subscription.")) return sync(idOf(o));
   if (type.startsWith("checkout.session.")) return o.subscription ? sync(idOf(o.subscription)) : undefined;
   if (type.startsWith("invoice.")) {
     const sub = o.parent?.subscription_details?.subscription;
     return sub ? sync(idOf(sub)) : undefined;
   }
-  if (type === "charge.refunded") return o.refunded === true ? moneyBack(o) : undefined;
-  if (type === "charge.dispute.created") return moneyBack(await stripe("GET", `/charges/${encodeURIComponent(idOf(o.charge))}`));
+  if (type === "charge.refunded") return o.refunded === true && !packMoneyBack(idOf(o.payment_intent)) ? moneyBack(o) : undefined;
+  if (type === "charge.dispute.created") {
+    const charge = await stripe("GET", `/charges/${encodeURIComponent(idOf(o.charge))}`);
+    return packMoneyBack(idOf(charge.payment_intent)) ? undefined : moneyBack(charge);
+  }
 }
 
 /** Those whose month is over, asked again: a notice may never have come. */
 export async function round(): Promise<void> {
   if (!stripeOn()) return;
   await closePages().catch((err) => console.error("[stripe]", err instanceof Error ? err.message : err));
+  await packRound().catch((err) => console.error("[stripe]", err instanceof Error ? err.message : err));
   const at = new Date().toISOString();
   const due = db.prepare(`SELECT id FROM subscriptions WHERE ${LIVE} AND (period_end < ? OR cancels < ? OR (status = 'past_due' AND checked < ?))`).all(at, at, new Date(Date.now() - 3_600_000).toISOString()) as { id: string }[];
   for (const { id } of due) await sync(id).catch((err) => console.error("[stripe]", err instanceof Error ? err.message : err));

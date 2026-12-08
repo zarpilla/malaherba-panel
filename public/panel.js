@@ -273,7 +273,7 @@ async function players(page = 0) {
   q.focus();
 }
 
-const sourceName = (s) => (s === "demo" ? "demo" : s === "demo-email" ? "correu" : s.startsWith("extra:") ? "extra a mà" : s.includes(":month") ? "mes de subscripció" : "dia de subscripció");
+const sourceName = (s) => (s === "demo" ? "demo" : s === "demo-email" ? "correu" : s.startsWith("extra:") ? "extra a mà" : s.startsWith("pack:") ? "paquet comprat" : s.includes(":month") ? "mes de subscripció" : "dia de subscripció");
 
 async function player(id) {
   const at = `/games/${game.id}/players/${encodeURIComponent(id)}`;
@@ -285,7 +285,7 @@ async function player(id) {
     await player(id);
   });
   const kind = el("select", { id: "kind", ariaLabel: "Què" }, p.game.kinds.map((k) => el("option", { value: k.id }, k.label)));
-  const n = el("input", { type: "number", id: "n", min: 1, max: 1000000, value: 10, ariaLabel: "Quant" });
+  const n = el("input", { type: "number", id: "n", min: 0.001, step: "any", max: 1000000, value: 10, ariaLabel: "Quant" });
   const give = el("button", {}, "Dona-li");
   give.addEventListener("click", change("/extra", () => ({ kind: kind.value, n: Number(n.value) }), "Donat."));
   const months = el("input", { type: "number", id: "months", min: 1, max: 120, value: 1, ariaLabel: "Mesos" });
@@ -298,7 +298,7 @@ async function player(id) {
     el("h2", {}, p.name),
     el("p", {}, el("span", { class: p.subscriber ? "tag ok" : "tag" }, p.subscriber ? "subscriptor" : p.email ? "amb correu" : "sense correu"), p.anonymous && el("span", { class: "tag" }, "sense nom propi"), p.news && el("span", { class: "tag" }, "vol novetats"), ` ${p.email ?? ""} · des del ${date(p.createdAt)}`),
     games.filter((g) => g.accounts).length > 1 && el("p", { class: "hint" }, "A altres jocs: ", games.filter((g) => g.accounts && g.id !== game.id).map((g) => [link(g, `jugador/${id}`, g.name), " "])),
-    el("div", { class: "cards" }, p.game.kinds.map((k) => card(num(p.left[k.id]), `${k.label.toLowerCase()} que li queden`)), card(usd(p.usd), "ens ha costat"),
+    el("div", { class: "cards" }, p.game.kinds.map((k) => card(num(p.left[k.id], 2), `${k.label.toLowerCase()} que li queden`)), card(usd(p.usd), "ens ha costat"),
       card(num(p.played.sessions), "sessions"), card(minutes(p.played.minutes), `jugat${p.played.days ? `, ${num(p.played.days)} dies` : ""}`), card(date(p.played.last), "últim dia que hi ha jugat")),
     el("h3", {}, "Donar-li'n més"), el("div", { class: "row" }, n, kind, give),
     el("h3", {}, `Subscripció a ${game.name}`),
@@ -312,7 +312,7 @@ async function player(id) {
     el("h3", {}, "Settings d'aquest jugador"),
     settingsForm(p.game, (b) => api(`${at}/settings`, b), "Només els que vulguis diferents."),
     el("h3", {}, "Què se li ha donat"),
-    table(["Què", "D'on", { num: "Donat" }, { num: "Gastat" }, "Fins a"], p.grants.filter((g) => g.amount || g.used).map((g) => el("tr", {}, el("td", {}, kindName[g.kind] ?? g.kind), el("td", {}, sourceName(g.source)), el("td", { class: "num" }, num(g.amount)), el("td", { class: "num" }, num(g.used)), el("td", {}, g.ends ? when(g.ends) : "—")))),
+    table(["Què", "D'on", { num: "Donat" }, { num: "Gastat" }, "Fins a"], p.grants.filter((g) => g.amount || g.used).map((g) => el("tr", {}, el("td", {}, kindName[g.kind] ?? g.kind), el("td", {}, sourceName(g.source)), el("td", { class: "num" }, num(g.amount, 2)), el("td", { class: "num" }, num(g.used, 2)), el("td", {}, g.ends ? when(g.ends) : "—")))),
     ...(p.tables ?? []).flatMap((t) => [el("h3", {}, t.title), t.rows.length ? table(t.heads, t.rows.map((r) => el("tr", {}, r.map((c) => el("td", {}, c == null ? "—" : String(c)))))) : el("p", { class: "hint" }, "Cap.")]),
   );
 }
