@@ -266,12 +266,16 @@ export function confirmEmail(player: Player, email: string, session?: string): {
     const account = db.prepare("SELECT id, name FROM players WHERE id = ?").get(theirs) as unknown as Player;
     const merge = !db.prepare("SELECT 1 FROM identities WHERE player_id = ?").get(player.id);
     if (merge) {
+      for (const f of onMerge) f(player.id, account.id);
       forgetPlayer(player.id);
       tell({ type: "merge", from: player.id, to: account.id, name: account.name });
     }
     return { player: account, token: openSession(account.id), merged: merge };
   });
 }
+
+/** What goes from a player with no email to the account they sign in as (the time played), before the first is forgotten. */
+export const onMerge: ((from: string, to: string) => void)[] = [];
 
 /** What else keeps something of a player says how to forget it (the allowances, the handoffs). */
 export const onForget: ((playerId: string) => void)[] = [];

@@ -1,0 +1,167 @@
+import { onForget, onMerge } from "./accounts.ts";
+import { db } from "./db.ts";
+import { GAMES, type Game } from "./games.ts";
+
+// How much each game is played. Two things, apart:
+// - `counters`: of everyone, anonymous. One row a day, game, event and value, with a count; no address, id or time of day
+//   (it was malaherbasoft/api until 2026-12). The games with no server of their own send it from the browser (/api/e), the
+//   others through their server (/api/service/play).
+// - `player_time`: of each account, a day at a time, only from a game's server that knows who plays. It goes with the
+//   account: it is in what a player can read of theirs, and it is forgotten with them.
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS counters (
+    day TEXT NOT NULL,
+    game TEXT NOT NULL,
+    ev TEXT NOT NULL,
+    v TEXT NOT NULL,
+    n INTEGER NOT NULL,
+    PRIMARY KEY (day, game, ev, v)
+  ) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS player_time (
+    game TEXT NOT NULL,
+    player_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    sessions INTEGER NOT NULL DEFAULT 0,
+    seconds INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (game, player_id, day)
+  ) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS player_time_of ON player_time (player_id);
+`);
+onForget.push((playerId) => db.prepare("DELETE FROM player_time WHERE player_id = ?").run(playerId));
+// A player with no email who signs in as their account: the time they played is the account's.
+onMerge.push((from, to) => {
+  db.prepare(
+    `INSERT INTO player_time (game, player_id, day, sessions, seconds) SELECT game, ?, day, sessions, seconds FROM player_time WHERE player_id = ? AND true
+     ON CONFLICT (game, player_id, day) DO UPDATE SET sessions = sessions + excluded.sessions, seconds = seconds + excluded.seconds`,
+  ).run(to, from);
+});
+
+/** A session cannot add more than this at once (forgotten tabs, odd clocks). */
+export const MOST_SECONDS = 4 * 3600;
+export type Ev = "nova" | "continua" | "acte" | "final" | "missio" | "temps";
+/** A new game or one carried on: each is a session. */
+const SESSION: Ev[] = ["nova", "continua"];
+
+/** An event as it comes: [its value, how much it adds], or null when it is not one. */
+export function valid(body: unknown, game: Game): [string, number] | null {
+  if (!body || typeof body !== "object") return null;
+  const { ev } = body as { ev?: unknown };
+  const raw = (body as { v?: unknown }).v;
+  const v = raw == null ? "" : String(raw);
+  switch (ev) {
+    case "nova":
+    case "continua":
+      return v === "" ? ["", 1] : null;
+    case "acte":
+      return game.progress === "acts" && /^[2-9]$/.test(v) ? [v, 1] : null;
+    case "final":
+      return /^[a-z0-9_-]{1,40}$/.test(v) ? [v, 1] : null;
+    case "missio":
+      return game.progress === "missions" && /^[a-z0-9_-]{1,40}$/.test(v) ? [v, 1] : null;
+    case "temps": {
+      const s = Number(v);
+      return Number.isInteger(s) && s > 0 ? ["", Math.min(s, MOST_SECONDS)] : null;
+    }
+    default:
+      return null;
+  }
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+const add = db.prepare("INSERT INTO counters (day, game, ev, v, n) VALUES (?, ?, ?, ?, ?) ON CONFLICT (day, game, ev, v) DO UPDATE SET n = n + excluded.n");
+const addPlayer = db.prepare(
+  `INSERT INTO player_time (game, player_id, day, sessions, seconds) VALUES (?, ?, ?, ?, ?)
+   ON CONFLICT (game, player_id, day) DO UPDATE SET sessions = sessions + excluded.sessions, seconds = seconds + excluded.seconds`,
+);
+
+/** Counts an event of everyone's; with `player` (from a game's server), also the account's time. */
+export function count(game: Game, ev: Ev, v: string, n: number, player: string | null = null, day = today()) {
+  add.run(day, game.id, ev, v, n);
+  if (player && (SESSION.includes(ev) || ev === "temps") && db.prepare("SELECT 1 FROM players WHERE id = ?").get(player))
+    addPlayer.run(game.id, player, day, SESSION.includes(ev) ? 1 : 0, ev === "temps" ? n : 0);
+}
+
+/** The body of /api/e: {"joc": "ferro-9", "ev": "acte", "v": "2"}. False when it is not good. */
+export function countFromBrowser(body: unknown): boolean {
+  const game = GAMES.find((g) => g.id === (body as { joc?: unknown } | null)?.joc);
+  const ok = game && valid(body, game);
+  if (!game || !ok) return false;
+  count(game, (body as { ev: Ev }).ev, ok[0], ok[1]);
+  return true;
+}
+
+export interface Summary {
+  sessions: number;
+  news: number;
+  carriedOn: number;
+  minutes: number;
+  /** Minutes a session; null without sessions. */
+  perSession: number | null;
+  /** How many reached each act, mission or ending. */
+  acts: Record<string, number>;
+  missions: Record<string, number>;
+  endings: Record<string, number>;
+  /** Each day with anything: sessions and minutes. */
+  daily: { day: string; sessions: number; minutes: number }[];
+}
+
+const since = (days: number) => new Date(Date.now() - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+
+/** Of every game, the last `days` days (today is one). */
+export function summaries(days: number): Record<string, Summary> {
+  const out: Record<string, Summary> = {};
+  const of = (game: string) => (out[game] ??= { sessions: 0, news: 0, carriedOn: 0, minutes: 0, perSession: null, acts: {}, missions: {}, endings: {}, daily: [] });
+  const rows = db.prepare("SELECT day, game, ev, v, n FROM counters WHERE day >= ? ORDER BY day").all(since(days)) as { day: string; game: string; ev: Ev; v: string; n: number }[];
+  const seconds: Record<string, number> = {};
+  const daily = new Map<string, { day: string; sessions: number; seconds: number }>();
+  for (const r of rows) {
+    const s = of(r.game);
+    const d = daily.get(`${r.game} ${r.day}`) ?? { day: r.day, sessions: 0, seconds: 0 };
+    daily.set(`${r.game} ${r.day}`, d);
+    if (r.ev === "nova") (s.news += r.n), (d.sessions += r.n);
+    else if (r.ev === "continua") (s.carriedOn += r.n), (d.sessions += r.n);
+    else if (r.ev === "temps") (seconds[r.game] = (seconds[r.game] ?? 0) + r.n), (d.seconds += r.n);
+    else if (r.ev === "acte") s.acts[r.v] = (s.acts[r.v] ?? 0) + r.n;
+    else if (r.ev === "missio") s.missions[r.v] = (s.missions[r.v] ?? 0) + r.n;
+    else if (r.ev === "final") s.endings[r.v] = (s.endings[r.v] ?? 0) + r.n;
+  }
+  for (const [key, d] of daily) of(key.split(" ")[0]).daily.push({ day: d.day, sessions: d.sessions, minutes: Math.round(d.seconds / 60) });
+  for (const [game, s] of Object.entries(out)) {
+    s.sessions = s.news + s.carriedOn;
+    s.minutes = Math.round((seconds[game] ?? 0) / 60);
+    s.perSession = s.sessions ? Math.round(((seconds[game] ?? 0) / 60 / s.sessions) * 10) / 10 : null;
+  }
+  return out;
+}
+
+/** What a player has played of a game: sessions, minutes, days and the last one. */
+export function timeOf(game: Game, playerId: string) {
+  const r = db.prepare("SELECT COALESCE(SUM(sessions), 0) AS sessions, COALESCE(SUM(seconds), 0) AS seconds, COUNT(*) AS days, MAX(day) AS last FROM player_time WHERE game = ? AND player_id = ?").get(game.id, playerId) as {
+    sessions: number;
+    seconds: number;
+    days: number;
+    last: string | null;
+  };
+  return { sessions: r.sessions, minutes: Math.round(r.seconds / 60), days: r.days, last: r.last };
+}
+
+/** Of everything a player can read of theirs. */
+export const timeOfPlayer = (playerId: string) =>
+  db.prepare("SELECT game, day, sessions, seconds FROM player_time WHERE player_id = ? ORDER BY game, day").all(playerId);
+
+/** How many accounts played a game in the last `days` days. */
+export const playersWhoPlayed = (game: Game, days: number) =>
+  (db.prepare("SELECT COUNT(DISTINCT player_id) AS n FROM player_time WHERE game = ? AND day >= ?").get(game.id, since(days)) as { n: number }).n;
+
+// --- From the browser, at most so many a minute from an address -----------------------------------
+
+/** The addresses are only kept here, in memory, for a minute. */
+const A_MINUTE = 60;
+let calls = new Map<string, number>();
+setInterval(() => (calls = new Map()), 60_000).unref();
+export function allowed(ip: string): boolean {
+  const n = (calls.get(ip) ?? 0) + 1;
+  calls.set(ip, n);
+  return n <= A_MINUTE;
+}

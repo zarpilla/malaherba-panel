@@ -6,6 +6,9 @@ const STATES = { demo: "Sense correu", email: "Amb correu", subscriber: "Subscri
 /** The games: the pages of each are at #<game>/<page>. */
 let games = [];
 let game = null;
+/** How many days back the figures of how much is played go. */
+let days = 30;
+const DAYS = { 7: "7 dies", 30: "30 dies", 90: "90 dies", 365: "un any" };
 const el = (tag, props = {}, ...kids) => {
   const { class: cls, ...rest } = props;
   const e = Object.assign(document.createElement(tag), rest);
@@ -73,17 +76,78 @@ const card = (value, label) => el("div", { class: "card" }, el("b", {}, value), 
 const table = (heads, rows) => el("div", { class: "wide" }, el("table", {}, el("thead", {}, el("tr", {}, heads.map((h) => el("th", { class: h.num ? "num" : "", scope: "col" }, h.num ?? h)))), el("tbody", {}, rows)));
 
 const link = (g, page, label) => el("a", { href: `#${g.id}/${page}` }, label);
+const dash = (x) => x ?? "—";
+
+/** Bars, one an item: `value` of each, and what its title says. */
+function bars(items, value, title) {
+  const max = Math.max(...items.map(value), 0.01);
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  for (const [k, v] of Object.entries({ viewBox: `0 0 ${Math.max(items.length, 10) * 20} 100`, preserveAspectRatio: "none", role: "img" })) svg.setAttribute(k, v);
+  items.forEach((d, i) => {
+    const r = document.createElementNS(NS, "rect");
+    const h = value(d) ? Math.max(1, (value(d) / max) * 100) : 0;
+    for (const [k, v] of Object.entries({ x: i * 20 + 2, y: 100 - h, width: 16, height: h })) r.setAttribute(k, v);
+    const t = document.createElementNS(NS, "title");
+    t.textContent = title(d);
+    r.append(t);
+    svg.append(r);
+  });
+  return el("div", { class: "bars" }, svg);
+}
+
+/** Which days: 7, 30... */
+function daysPicker() {
+  const select = el("select", { id: "days", ariaLabel: "Dies" }, Object.entries(DAYS).map(([n, label]) => el("option", { value: n, selected: Number(n) === days }, `Últims ${label}`)));
+  select.addEventListener("change", () => ((days = Number(select.value)), void route()));
+  return el("div", { class: "row" }, select);
+}
+
+const minutes = (n) => (n >= 120 ? `${num(n / 60, 1)} h` : `${num(n)} min`);
+
+/** How much a game is played: sessions, time, each day, and how far they get. */
+function playedOf(g, p) {
+  if (!p || !p.sessions && !p.minutes) return [el("p", { class: "hint" }, `No s'hi ha jugat els últims ${DAYS[days]} (o el joc encara no ho envia).`)];
+  // Every day of the range, also those with nothing.
+  const all = [];
+  const by = new Map(p.daily.map((d) => [d.day, d]));
+  for (let i = days - 1; i >= 0; i--) {
+    const day = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
+    all.push(by.get(day) ?? { day, sessions: 0, minutes: 0 });
+  }
+  const reached = (label, counts, sort) => {
+    const list = Object.entries(counts).sort(sort);
+    return list.length ? [el("h3", {}, label), table(["", { num: "Hi arriben" }, { num: "De les noves" }], list.map(([k, n]) => el("tr", {}, el("td", {}, k), el("td", { class: "num" }, num(n)), el("td", { class: "num" }, p.news ? `${num((n / p.news) * 100)} %` : "—"))))] : [];
+  };
+  return [
+    el("div", { class: "cards" },
+      card(num(p.sessions), "sessions"), card(num(p.news), "partides noves"), card(num(p.carriedOn), "continuades"),
+      card(minutes(p.minutes), "jugat en total"), card(p.perSession == null ? "—" : minutes(p.perSession), "per sessió"),
+      g.accounts && card(num(p.players), "jugadors amb compte")),
+    bars(all, (d) => d.sessions, (d) => `${date(d.day)}: ${num(d.sessions)} sessions, ${minutes(d.minutes)}`),
+    el("p", { class: "hint" }, "Sessions de cada dia. Una sessió és una partida nova o una de desada que es continua; el temps només compta amb la pestanya a la vista i algú que hi juga. No compten els navegadors que demanen no ser seguits."),
+    ...reached("Fins on arriben: actes", Object.fromEntries(Object.entries(p.acts).map(([k, n]) => [`Acte ${k}`, n])), ([a], [b]) => a.localeCompare(b, "ca", { numeric: true })),
+    ...reached("Missions fetes", p.missions, ([, a], [, b]) => b - a),
+    ...reached("Finals", p.endings, ([, a], [, b]) => b - a),
+  ];
+}
 
 /** All the games, and the accounts. */
 async function home() {
-  const o = await api("/overview");
+  const o = await api(`/overview?days=${days}`);
   games = o.games;
   nav();
+  const all = games.reduce((t, g) => ({ sessions: t.sessions + (g.played?.sessions ?? 0), minutes: t.minutes + (g.played?.minutes ?? 0) }), { sessions: 0, minutes: 0 });
   main.replaceChildren(
     el("h2", {}, "Jocs"),
-    table(["Joc", { num: "Jugadors" }, { num: "Subscriptors" }, { num: "Despesa d'avui" }, ""], games.map((g) => el("tr", {},
-      el("td", {}, link(g, "resum", g.name), " ", !g.key && el("span", { class: "tag" }, "sense clau"), !g.counted && el("span", { class: "tag" }, "saldo no comptat")), el("td", { class: "num" }, num(g.players)), el("td", { class: "num" }, num(g.subscribers)), el("td", { class: "num" }, usd(g.spentToday)),
-      el("td", {}, link(g, "jugadors", "Jugadors"), " · ", link(g, "settings", "Settings"))))),
+    daysPicker(),
+    el("div", { class: "cards" }, card(num(all.sessions), `sessions, els últims ${DAYS[days]}`), card(minutes(all.minutes), "jugat en total"), card(all.sessions ? minutes(Math.round((all.minutes / all.sessions) * 10) / 10) : "—", "per sessió")),
+    table(["Joc", { num: "Sessions" }, { num: "Per sessió" }, { num: "En total" }, { num: "Jugadors" }, { num: "Subscriptors" }, { num: "Despesa d'avui" }, ""], games.map((g) => el("tr", {},
+      el("td", {}, link(g, "resum", g.name), " ", g.accounts && !g.key && el("span", { class: "tag" }, "sense clau"), g.accounts && !g.counted && el("span", { class: "tag" }, "saldo no comptat")),
+      el("td", { class: "num" }, num(g.played?.sessions ?? 0)), el("td", { class: "num" }, g.played?.perSession == null ? "—" : minutes(g.played.perSession)), el("td", { class: "num" }, minutes(g.played?.minutes ?? 0)),
+      el("td", { class: "num" }, g.accounts ? num(g.players) : "—"), el("td", { class: "num" }, g.accounts ? num(g.subscribers) : "—"), el("td", { class: "num" }, g.accounts ? usd(g.spentToday) : "—"),
+      el("td", {}, g.accounts ? [link(g, "jugadors", "Jugadors"), " · ", link(g, "settings", "Settings")] : el("span", { class: "hint" }, "sense comptes"))))),
+    el("p", { class: "hint" }, "Les aventures i Vesper no tenen comptes: només se'n compta com s'hi juga, de tothom alhora, sense saber qui."),
     el("h2", {}, "Comptes"),
     !o.smtp && el("div", { class: "note" }, o.mail ? "Sense SMTP_URL: els codis de correu surten a la consola del panell." : "No s'envien correus: falten SMTP_URL i MAIL_FROM al .env del panell."),
     el("div", { class: "cards" }, card(num(o.players), "jugadors"), card(num(o.anonymous), "sense nom propi"), card(num(o.emails), "amb correu"), card(num(o.activeToday), "han jugat avui")),
@@ -91,27 +155,17 @@ async function home() {
 }
 
 async function overview() {
-  const o = await api(`/games/${game.id}`);
-  const bars = [...o.spend].reverse();
-  const max = Math.max(...bars.map((d) => d.usd), o.ceiling ?? 0, 0.01);
-  const NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(NS, "svg");
-  for (const [k, v] of Object.entries({ viewBox: `0 0 ${Math.max(bars.length, 10) * 20} 100`, preserveAspectRatio: "none", role: "img", "aria-label": "Despesa de cada dia" })) svg.setAttribute(k, v);
-  bars.forEach((d, i) => {
-    const r = document.createElementNS(NS, "rect");
-    const h = Math.max(1, (d.usd / max) * 100);
-    for (const [k, v] of Object.entries({ x: i * 20 + 2, y: 100 - h, width: 16, height: h})) r.setAttribute(k, v);
-    const t = document.createElementNS(NS, "title");
-    t.textContent = `${date(d.day)}: ${usd(d.usd)}`;
-    r.append(t);
-    svg.append(r);
-  });
+  const o = await api(`/games/${game.id}?days=${days}`);
+  const played = [el("h2", {}, "Com s'hi juga"), daysPicker(), ...playedOf(o, o.played)];
+  if (!o.accounts) return main.replaceChildren(el("h2", {}, game.name), el("p", { class: "hint" }, "Sense comptes: només es compta, de tothom alhora, quant s'hi juga i fins on arriben."), ...played.slice(1));
+  const spend = [...o.spend].reverse();
   main.replaceChildren(
     el("h2", {}, game.name),
     !o.key && el("div", { class: "note" }, `Falta la clau del joc (GAME_KEY_${game.id.toUpperCase().replaceAll("-", "_")} al .env del panell): el seu servidor no es pot connectar.`),
     !o.counted && el("div", { class: "note" }, "El saldo no es compta: tothom hi té la IA lliure. Es canvia a Settings."),
     el("div", { class: "cards" }, card(num(o.players), "jugadors"), card(num(o.subscribers), "subscriptors"), (o.stats ?? []).map((s) => card(num(s.value), s.label))),
     !o.stats && el("p", { class: "hint" }, "El servidor del joc no respon: no se'n veuen les xifres pròpies."),
+    ...played,
     el("h2", {}, "Ingressos"),
     o.income.sells && !o.income.webhook && el("div", { class: "note" }, "Falta STRIPE_WEBHOOK_SECRET al .env del panell: els avisos de Stripe no s'accepten."),
     o.income.sells && o.income.test && el("div", { class: "note" }, "Stripe és en mode de prova: ningú no paga de debò."),
@@ -119,8 +173,8 @@ async function overview() {
       ? el("div", { class: "cards" }, card(o.income.charged ? money(o.income.charged.amount, o.income.charged.currency) : "?", "preu al mes"), card(num(o.income.paying.reduce((s, x) => s + x.n, 0)), "paguen"), o.income.paying.map((x) => card(money(x.amount, x.currency), "al mes, IVA i comissions inclosos")), card(num(o.income.paying.reduce((s, x) => s + x.leaving, 0)), "han cancel·lat"), card(num(o.income.paying.reduce((s, x) => s + x.late, 0)), "amb un pagament fallit"))
       : el("p", { class: "hint" }, "No es ven: falten STRIPE_KEY i el preu del joc al .env del panell."),
     el("h2", {}, "Despesa"),
-    el("div", { class: "cards" }, card(usd(o.spentToday), "avui"), card(o.ceiling == null ? "cap" : usd(o.ceiling), "sostre del dia"), card(usd(bars.reduce((s, d) => s + d.usd, 0)), `últims ${bars.length} dies amb despesa`)),
-    ...(bars.length ? [el("div", { class: "bars" }, svg)] : []),
+    el("div", { class: "cards" }, card(usd(o.spentToday), "avui"), card(o.ceiling == null ? "cap" : usd(o.ceiling), "sostre del dia"), card(usd(spend.reduce((s, d) => s + d.usd, 0)), `últims ${spend.length} dies amb despesa`)),
+    spend.length && bars(spend, (d) => d.usd, (d) => `${date(d.day)}: ${usd(d.usd)}`),
     el("h2", {}, "Últims canvis"),
     o.log.length ? table(["Quan", "Què"], o.log.map((l) => el("tr", {}, el("td", {}, when(l.at)), el("td", {}, l.what)))) : el("p", { class: "hint" }, "Encara no s'ha canviat res des del panell."),
   );
@@ -243,8 +297,9 @@ async function player(id) {
     el("p", {}, link(game, "jugadors", "← Jugadors")),
     el("h2", {}, p.name),
     el("p", {}, el("span", { class: p.subscriber ? "tag ok" : "tag" }, p.subscriber ? "subscriptor" : p.email ? "amb correu" : "sense correu"), p.anonymous && el("span", { class: "tag" }, "sense nom propi"), p.news && el("span", { class: "tag" }, "vol novetats"), ` ${p.email ?? ""} · des del ${date(p.createdAt)}`),
-    games.length > 1 && el("p", { class: "hint" }, "A altres jocs: ", games.filter((g) => g.id !== game.id).map((g) => [link(g, `jugador/${id}`, g.name), " "])),
-    el("div", { class: "cards" }, p.game.kinds.map((k) => card(num(p.left[k.id]), `${k.label.toLowerCase()} que li queden`)), card(usd(p.usd), "ens ha costat")),
+    games.filter((g) => g.accounts).length > 1 && el("p", { class: "hint" }, "A altres jocs: ", games.filter((g) => g.accounts && g.id !== game.id).map((g) => [link(g, `jugador/${id}`, g.name), " "])),
+    el("div", { class: "cards" }, p.game.kinds.map((k) => card(num(p.left[k.id]), `${k.label.toLowerCase()} que li queden`)), card(usd(p.usd), "ens ha costat"),
+      card(num(p.played.sessions), "sessions"), card(minutes(p.played.minutes), `jugat${p.played.days ? `, ${num(p.played.days)} dies` : ""}`), card(date(p.played.last), "últim dia que hi ha jugat")),
     el("h3", {}, "Donar-li'n més"), el("div", { class: "row" }, n, kind, give),
     el("h3", {}, `Subscripció a ${game.name}`),
     p.entitlements.length ? table(["Origen", "Des de", "Fins a", ""], p.entitlements.map((e) => {
@@ -272,18 +327,19 @@ function nav(page = "") {
     await call("/logout", {}).catch(() => {});
     login();
   });
-  bar.replaceChildren(select, ...(game ? Object.entries(PAGES).map(([id, label]) => Object.assign(link(game, id, label), { className: page === id || (page === "jugador" && id === "jugadors") ? "on" : "" })) : []), out);
+  bar.replaceChildren(select, ...(game?.accounts ? Object.entries(PAGES).map(([id, label]) => Object.assign(link(game, id, label), { className: page === id || (page === "jugador" && id === "jugadors") ? "on" : "" })) : []), out);
   bar.hidden = false;
 }
 
 async function route() {
   try {
-    if (!games.length) games = (await api("/overview")).games;
+    if (!games.length) games = (await api(`/overview?days=${days}`)).games;
     const [key, page = "resum", id] = location.hash.slice(1).split("/");
     game = games.find((x) => x.id === key) ?? null;
     document.documentElement.style.setProperty("--accent", game?.color ?? "var(--sap)");
     if (!game) return await home();
     nav(page);
+    if (!game.accounts) return await overview();
     await (page === "jugadors" ? players() : page === "jugador" && id ? player(id) : page === "settings" ? settings() : overview());
   } catch (err) {
     if (err.message !== "login") main.replaceChildren(el("p", {}, `No s'ha pogut carregar: ${err.message}.`));

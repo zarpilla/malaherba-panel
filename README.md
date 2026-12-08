@@ -1,7 +1,8 @@
 # Panel
 
-The accounts of the studio's games, and the owner's panel to look after them. One player is the same in every game; what
-they have of each game's AI, their subscriptions, the money spent and the settings are of each game.
+The accounts of the studio's games, how much each game is played, and the owner's panel to look after them. One player is
+the same in every game; what they have of each game's AI, their subscriptions, the money spent and the settings are of each
+game. The adventures and Vesper have no accounts (yet): of them only how much they are played is counted, of everyone.
 
 Node 24. `cp .env.example .env`, fill it in, `npm install`, `npm start`: the panel is at http://localhost:8790.
 `npm test` and `npm run typecheck` before a commit. The data is in `data/panel.db` (not in git): back it up.
@@ -29,6 +30,45 @@ owner   ───────────────── panel page ───
    (`{tables: [{title, heads, rows}]}`) in the game's server, with the same key, and `GAME_URL_<ID>` here: the panel shows them.
 
 VERBA's client of all this is `../verba/game/server/src/panel.ts`.
+
+## How much each game is played
+
+`src/stats.ts`. Two things, apart:
+
+- **Of everyone, anonymous** (`counters`): a count a day, game and event, and nothing else: no address, id or time of day.
+  The games with no server of their own send it from the browser to `POST /api/e` (`https://malaherbasoft.cat/api/e`, from
+  the site, itch.io or the desktop), with `jocs-benne/adapters/benne/runtime/estadistiques.ts` and Vesper's `vol/src/estadistiques.ts`;
+  VERBA, through its server (`POST /api/service/play`). No browser that asks not to be tracked (GPC, DNT) sends anything.
+- **Of each account** (`player_time`): sessions and seconds a day, only from a game's server that knows who plays. It is in
+  the player's export and is forgotten with the account; when a player with no email signs in as an account, it goes with them.
+
+| `ev` | `v` | When |
+|---|---|---|
+| `nova` | | a new game |
+| `continua` | | a saved game is carried on (once a page) |
+| `acte` | `2`, `3`… | an adventure's mission `acteN` starts (`progress: "acts"`) |
+| `missio` | its id | a mission is done (`progress: "missions"`) |
+| `final` | its id | an ending |
+| `temps` | seconds | the tab is hidden or closed: the time it was in sight and someone played (4 hours at most) |
+
+A new game, also with no accounts: one more entry in `src/games.ts`.
+
+`/api/e` is the only route the world reaches: nginx sends that one here and nothing else; at most 60 a minute from an
+address (only in memory, a minute). In `/etc/nginx/sites-available/malaherbasoft.cat`, with no access log:
+
+```nginx
+location = /api/e {
+    access_log off;
+    proxy_pass http://127.0.0.1:8790;
+    proxy_set_header X-Real-IP $remote_addr;
+    client_max_body_size 1k;
+}
+```
+
+Until December 2026 this was `malaherbasoft/api` (`~/malaherbasoft-api/` on the server). Moving its figures here, once:
+deploy the panel, change nginx, stop the old service (`docker compose down` writes its last figures into the file), then,
+in `~/panel/`, `cp ~/malaherbasoft-api/dades/estadistiques.sqlite data/e.sqlite && docker compose exec -T panel node src/importstats.ts /data/e.sqlite && rm data/e.sqlite`
+(it adds, and refuses a second time).
 
 ## On the server
 

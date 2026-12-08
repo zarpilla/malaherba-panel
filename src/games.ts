@@ -41,10 +41,15 @@ export interface Setting {
 }
 
 export interface Game {
+  /** The folder it is published in (malaherbasoft.cat/<id>/), and what its events say they are of. */
   id: string;
   name: string;
   /** Its colour on the studio's site: the panel takes it on the game's pages. */
   color: string;
+  /** It has players with an account (a server of its own that asks the panel); without, only what is counted of everyone. */
+  accounts: boolean;
+  /** How far the players get: the acts of an adventure (`acte2`...), or the missions done. */
+  progress: "acts" | "missions" | null;
   kinds: Kind[];
   /** What each plan lets a player have ("limit.demo.cities"...): the game's server sees to it. */
   limits: Limit[];
@@ -88,11 +93,16 @@ const VERBA_KINDS: Kind[] = [
   { id: "drawings", label: "Dibuixos nous", subscriberPer: "day" },
 ];
 
+/** A game with no accounts, of which only how much it is played is counted. */
+const counted = (id: string, name: string, color: string, progress: Game["progress"]): Game => ({ id, name, color, accounts: false, progress, kinds: [], limits: [], settings: [] });
+
 export const GAMES: Game[] = [
   {
     id: "verba",
     name: "VERBA",
     color: "#b79be8",
+    accounts: true,
+    progress: null,
     kinds: VERBA_KINDS,
     limits: VERBA_LIMITS,
     settings: [
@@ -108,10 +118,19 @@ export const GAMES: Game[] = [
       { key: "dictationServer", label: "Dictat de tothom i dia", unit: "segons", builtIn: 7200, max: 10_000_000, integer: true, perPlayer: false },
     ],
   },
+  // Vesper will have accounts when it has AI (and a server of its own); until then, like the adventures.
+  counted("vesper", "Vesper", "#7ef0d0", "missions"),
+  // The point-and-click adventures: anonymous, with no accounts.
+  counted("suma-zero", "Suma Zero", "#5fd4c4", "acts"),
+  counted("aigua-verne", "Aigua Verne", "#e8a94e", "acts"),
+  counted("ultima-arrel", "L'Última Arrel", "#6fd39a", "acts"),
+  counted("ni-un-ou", "Ni un ou", "#7aaee0", "acts"),
+  counted("ferro-9", "Ferro-9", "#e0894a", "acts"),
+  counted("conjura-avet", "La Conjura de l'Avet", "#e5645c", "acts"),
 ];
 export const gameById = (id: string) => GAMES.find((g) => g.id === id);
 
 const envOf = (what: string, g: Game) => process.env[`${what}_${g.id.toUpperCase().replaceAll("-", "_")}`]?.trim() ?? "";
-/** The key its server has, and where it is; empty when not set. */
-export const keyOf = (g: Game) => envOf("GAME_KEY", g);
+/** The key its server has, and where it is; empty when not set. A game with no accounts has no server to have one. */
+export const keyOf = (g: Game) => (g.accounts ? envOf("GAME_KEY", g) : "");
 export const urlOf = (g: Game) => envOf("GAME_URL", g).replace(/\/+$/, "");

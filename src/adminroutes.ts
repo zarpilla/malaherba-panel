@@ -8,6 +8,7 @@ import { income, priceOf, subscriptionOf } from "./subscriptions.ts";
 import { mailEnabled } from "./mailer.ts";
 import { ownSettings, setSetting, setting, valid } from "./settings.ts";
 import { spendDays, spentBy, spentToday } from "./spend.ts";
+import { playersWhoPlayed, summaries, timeOf } from "./stats.ts";
 
 // The owner's pages: the players and, of each game, what they have left and have used, the money spent, and the settings,
 // everyone's and a player's own. Only with the owner's session (app.ts). What is changed here is written down.
@@ -35,18 +36,22 @@ export const adminRoutes = express.Router();
 const count = (sql: string, ...params: string[]) => (db.prepare(sql).get(...params) as { n: number }).n;
 const today = () => new Date().toISOString().slice(0, 10);
 
-/** A route of a game: 404 when there is none. */
-const inGame = (f: (g: Game, req: express.Request, res: express.Response) => unknown): express.RequestHandler => async (req, res) => {
+/** A route of a game: 404 when there is none (or, `accounts`, when it has no accounts). */
+const inGame = (f: (g: Game, req: express.Request, res: express.Response) => unknown, accounts = true): express.RequestHandler => async (req, res) => {
   const g = gameById(String(req.params.game));
-  if (!g) return void res.status(404).json({ error: "no such game" });
+  if (!g || (accounts && !g.accounts)) return void res.status(404).json({ error: "no such game" });
   await f(g, req, res);
 };
+/** How many days back the figures of how much is played go: ?days=, 30 when it does not say. */
+const daysOf = (req: express.Request) => Math.min(3650, Math.max(1, Math.floor(Number(req.query.days)) || 30));
 
 /** A game as the page draws it: what there is of it, and what each setting is. */
 const described = (g: Game) => ({
   id: g.id,
   name: g.name,
   color: g.color,
+  accounts: g.accounts,
+  progress: g.progress,
   kinds: g.kinds,
   limits: g.limits,
   plans: PLANS,
@@ -55,6 +60,7 @@ const described = (g: Game) => ({
 });
 
 function figures(g: Game) {
+  if (!g.accounts) return {};
   const at = new Date().toISOString();
   return {
     counted: allowancesOf(g).counted(),
@@ -66,27 +72,36 @@ function figures(g: Game) {
 }
 
 /** Every game, and the accounts, that are of all of them. */
-adminRoutes.get("/overview", (_req, res) => {
+adminRoutes.get("/overview", (req, res) => {
+  const days = daysOf(req);
+  const played = summaries(days);
   res.json({
+    days,
     mail: mailEnabled(),
     smtp: !!process.env.SMTP_URL?.trim(),
     players: count("SELECT COUNT(*) AS n FROM players"),
     anonymous: count("SELECT COUNT(*) AS n FROM players WHERE anonymous = 1"),
     emails: count("SELECT COUNT(*) AS n FROM identities WHERE kind = 'email'"),
     activeToday: count("SELECT COUNT(DISTINCT player_id) AS n FROM sessions WHERE used_on = ?", today()),
-    games: GAMES.map((g) => ({ ...described(g), ...figures(g) })),
+    games: GAMES.map((g) => ({ ...described(g), ...figures(g), played: played[g.id] ?? null })),
   });
 });
 
-adminRoutes.get("/games/:game", inGame(async (g, _req, res) => res.json({
+adminRoutes.get("/games/:game", inGame(async (g, req, res) => {
+  const days = daysOf(req);
+  const played = { days, ...(summaries(days)[g.id] ?? null), players: g.accounts ? playersWhoPlayed(g, days) : null };
+  if (!g.accounts) return res.json({ ...described(g), played });
+  res.json({
   ...described(g),
   ...figures(g),
+  played,
   stats: (await fromServer(g, "stats"))?.stats ?? null,
   income: { ...income(g), test: testMode(), webhook: !!process.env.STRIPE_WEBHOOK_SECRET?.trim(), charged: await priceOf(g) },
   ceiling: g.settings.some((s) => s.key === "dailyUsd") ? setting(g, "dailyUsd") : null,
   spend: spendDays(g),
   log: db.prepare("SELECT at, what FROM admin_log WHERE game = ? ORDER BY rowid DESC LIMIT 30").all(g.id),
-})));
+  });
+}, false));
 
 // --- Settings ----------------------------------------------------------------------------------
 
@@ -144,6 +159,7 @@ async function details(g: Game, p: Row) {
     subscriber: a.isSubscriber(p.id),
     left,
     usd: spentBy(g, p.id),
+    played: timeOf(g, p.id),
     subscription: subscriptionOf(g, p.id) ?? null,
     test: testMode(),
     game: { ...described(g), settings: described(g).settings.filter((s) => s.perPlayer).map((s) => ({ ...s, fallback: setting(g, s.key) })), own: ownSettings(g, p.id) },

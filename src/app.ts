@@ -5,6 +5,7 @@ import { accountRoutes } from "./accountroutes.ts";
 import { adminRoutes } from "./adminroutes.ts";
 import { fromGame, same } from "./gameauth.ts";
 import { serviceRoutes } from "./serviceroutes.ts";
+import { allowed, countFromBrowser } from "./stats.ts";
 import { notice } from "./stripe.ts";
 import { heard } from "./subscriptions.ts";
 
@@ -37,6 +38,18 @@ export function app({ password, https = false }: { password: string; https?: boo
       res.status(500).json({ error: "again" }); // Stripe tells it again later
     }
   }));
+  // How much each game is played, from the browser: the only route that is open to the world (nginx lets nothing else
+  // through). sendBeacon sends it as text, and wants no answer. The address is only for the limit, a minute, in memory.
+  a.post("/api/e", express.text({ type: () => true, limit: 512 }), (req, res) => {
+    if (!allowed(req.get("x-real-ip") ?? req.ip ?? "")) return void res.status(429).end();
+    let body: unknown;
+    try {
+      body = JSON.parse(String(req.body ?? ""));
+    } catch {
+      return void res.status(400).end();
+    }
+    res.status(countFromBrowser(body) ? 204 : 400).end();
+  });
   a.use("/api", (_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
     next();

@@ -66,7 +66,7 @@ test("a subscriber: so much a month, that does not add up; drawings by the day",
 
 test("several games: nothing of one is the other's", () => {
   const kinds = [{ id: "hints", label: "Pistes", subscriberPer: "day" as const }];
-  const other = { id: "other", name: "Other", color: "#ffffff", kinds, limits: [], settings: [...amountSettings(kinds, { demo: { hints: 2 }, email: { hints: 3 }, subscriber: { hints: 9 } }), COUNTED] };
+  const other = { id: "other", name: "Other", color: "#ffffff", accounts: true, progress: null, kinds, limits: [], settings: [...amountSettings(kinds, { demo: { hints: 2 }, email: { hints: 3 }, subscriber: { hints: 9 } }), COUNTED] };
   const o = al.allowancesOf(other);
   const p = acc.anonymousPlayer().player;
   acc.confirmEmail(p, "two@example.com");
