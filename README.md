@@ -67,7 +67,8 @@ location = /api/e {
 
 Until December 2026 this was `malaherbasoft/api` (`~/malaherbasoft-api/` on the server). Moving its figures here, once:
 deploy the panel, change nginx, stop the old service (`docker compose down` writes its last figures into the file), then,
-in `~/panel/`, `cp ~/malaherbasoft-api/dades/estadistiques.sqlite data/e.sqlite && docker compose exec -T panel node src/importstats.ts /data/e.sqlite && rm data/e.sqlite`
+in `~/panel/`, `cp ~/malaherbasoft-api/dades/estadistiques.sqlite data/e.sqlite && cp ~/malaherbasoft-api/dades/estadistiques.sqlite-wal data/e.sqlite-wal && docker compose exec -T panel node src/importstats.ts /data/e.sqlite && rm data/e.sqlite*`
+(the old service never closed its file: its last figures are in the `-wal`). Done on 2026-12-08: 18 rows
 (it adds, and refuses a second time).
 
 ## On the server
