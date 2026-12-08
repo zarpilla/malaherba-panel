@@ -273,7 +273,7 @@ async function players(page = 0) {
   q.focus();
 }
 
-const sourceName = (s) => (s === "demo" ? "demo" : s === "demo-email" ? "correu" : s.startsWith("extra:") ? "extra a mà" : s.includes(":month") ? "mes de subscripció" : "dia de subscripció");
+const sourceName = (s) => (s === "demo" ? "demo" : s === "demo-email" ? "correu" : s.startsWith("extra:") ? "extra a mà" : s.startsWith("pack:") ? "paquet comprat" : s.includes(":month") ? "mes de subscripció" : "dia de subscripció");
 
 async function player(id) {
   const at = `/games/${game.id}/players/${encodeURIComponent(id)}`;

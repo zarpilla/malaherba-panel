@@ -31,7 +31,7 @@ export async function fakeStripe() {
     };
     if (s.down) return send({ error: { message: "down" } }, 500);
     const [, what, id, act] = path.split("/");
-    if (what === "prices") return send({ id, unit_amount: 800, currency: "eur", recurring: { interval: "month" } });
+    if (what === "prices") return send(id!.startsWith("price_pack_") ? { id, unit_amount: Number(id!.slice(11)) * 100, currency: "eur", recurring: null } : { id, unit_amount: 800, currency: "eur", recurring: { interval: "month" } });
     if (what === "billing_portal") return send({ url: `https://billing.example/${body.customer}` });
     if (what === "checkout") {
       const [, , , sid, sact] = path.split("/");
@@ -67,6 +67,11 @@ export async function fakeStripe() {
       s.subs.set(id, { id, status: "active", customer: session.customer ?? `cus_${id.slice(4, 12)}`, currency: "eur", start_date: now(), cancel_at: null, cancel_at_period_end: false, ended_at: null, metadata: session.subscription_data.metadata, items: { data: [{ price: { unit_amount: 800 }, current_period_start: now(), current_period_end: now() + 30 * 86_400 }] }, ...over });
       Object.assign(session, { status: "complete", subscription: id });
       return s.subs.get(id)!;
+    },
+    /** The buyer pays for a pack on its page. */
+    payOnce(sessionId: string) {
+      const session = s.sessions.get(sessionId)!;
+      return Object.assign(session, { status: "complete", payment_status: "paid", payment_intent: `pi_${randomUUID().replaceAll("-", "")}` });
     },
     /** A notice, signed. */
     sign(event: Json, secret: string, t = now()) {

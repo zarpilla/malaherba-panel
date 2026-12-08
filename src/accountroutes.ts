@@ -5,6 +5,7 @@ import { bearer, clientIp, playerIp, fromGame, fromPlayer } from "./gameauth.ts"
 import type { Game } from "./games.ts";
 import { newHandoff, takeHandoff } from "./handoff.ts";
 import { ipAllows } from "./limits.ts";
+import { boughtCheck, buy, packsOf } from "./packs.ts";
 import { backUrl, billingOf, checked, checkout, closePages, portal, refresh, sells, willBeCharged } from "./subscriptions.ts";
 import { mailEnabled, sendCode } from "./mailer.ts";
 import { setting } from "./settings.ts";
@@ -139,9 +140,9 @@ accountRoutes.post("/delete", fromPlayer((player, _g, req, res) => {
 // --- The subscription ------------------------------------------------------------------------------
 
 /** What is asked of Stripe, and why it could not be. */
-const withStripe = (f: (player: Player, g: Game, req: express.Request) => Promise<Record<string, unknown>>) =>
+const withStripe = (f: (player: Player, g: Game, req: express.Request) => Promise<Record<string, unknown>>, on: (g: Game) => boolean = sells) =>
   fromPlayer(async (player, g, req, res) => {
-    if (!sells(g)) return res.status(404).json({ error: "billing.off" });
+    if (!on(g)) return res.status(404).json({ error: "billing.off" });
     if (!ipAllows(clientIp(req), "tries")) return res.status(429).json({ error: "account.tooMany" });
     try {
       const out = await f(player, g, req);
@@ -152,14 +153,19 @@ const withStripe = (f: (player: Player, g: Game, req: express.Request) => Promis
     }
   });
 /** `back`: where the game is. Its server says it, never the browser. */
-const withBack = (f: (player: Player, g: Game, back: string, locale: unknown) => Promise<Record<string, unknown>>) =>
+const withBack = (f: (player: Player, g: Game, back: string, locale: unknown, req: express.Request) => Promise<Record<string, unknown>>, on?: (g: Game) => boolean) =>
   withStripe(async (player, g, req) => {
     const back = backUrl(req.body?.back);
-    return back ? f(player, g, back, req.body?.locale) : { error: "billing.off" };
-  });
+    return back ? f(player, g, back, req.body?.locale, req) : { error: "billing.off" };
+  }, on);
+const sellsPacks = (g: Game) => packsOf(g).length > 0;
 
 accountRoutes.post("/subscribe", withBack((player, g, back, locale) => checkout(g, player, back, locale)));
-accountRoutes.post("/billing", withBack((player, _g, back, locale) => portal(player, back, locale)));
+accountRoutes.post("/billing", withBack((player, _g, back, locale) => portal(player, back, locale), (g) => sells(g) || sellsPacks(g)));
+/** A pack (task 991): Stripe's page to pay for it once. */
+accountRoutes.post("/buy", withBack((player, g, back, locale, req) => buy(g, player, req.body?.pack, back, locale), sellsPacks));
+/** Back from paying for one: Stripe is asked how it went. */
+accountRoutes.post("/buy/check", withStripe(async (player, g, req) => ({ state: await boughtCheck(g, player, String(req.body?.session ?? "")) }), sellsPacks));
 /** Back from Stripe's page of the subscription. (The notice of what was done there will come too.) */
 accountRoutes.post("/billing/check", withStripe(async (player, g) => {
   await refresh(g, player.id);

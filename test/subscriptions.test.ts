@@ -8,6 +8,7 @@ process.env.STRIPE_API = st.url;
 process.env.STRIPE_KEY = "sk_test_x";
 process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
 process.env.STRIPE_PRICE_VERBA = "price_verba";
+process.env.STRIPE_PACK_VERBA_5 = "price_pack_5";
 delete process.env.STRIPE_MANAGED;
 const s = await start();
 after(() => (s.stop(), st.stop()));
@@ -334,4 +335,47 @@ test("in the panel: who pays and what it makes; with no Stripe, nothing is sold"
   assert.equal((await account(q)).billing, null);
   assert.equal((await s.post("/account/subscribe", { back: BACK }, q.token)).body.error, "billing.off");
   assert.equal(subs.sells(VERBA), false);
+  process.env.STRIPE_KEY = "sk_test_x";
+  delete process.env.STRIPE_MANAGED;
+});
+
+test("a pack: paid once, given once, never ends; the money back takes what is left of it (task 991)", async () => {
+  const guest = (await s.post("/account/new")).body;
+  assert.equal((await s.post("/account/buy", { back: BACK, pack: "5" }, guest.token)).body.error, "account.noEmail");
+  const p = await player();
+  const before = (await account(p)).left.inspirations;
+  assert.deepEqual((await account(p)).billing.packs, [{ id: "5", kind: "inspirations", gives: 260, price: { amount: 500, currency: "eur" } }], "only those with a price in Stripe");
+  assert.equal((await s.post("/account/buy", { back: BACK, pack: "10" }, p.token)).status, 409);
+  const r = await s.post("/account/buy", { back: BACK, pack: "5", locale: "ca" }, p.token);
+  assert.equal(r.body.url, "https://pay.example/x");
+  const asked = st.s.asked.at(-1)!;
+  assert.equal(asked.body.mode, "payment");
+  assert.equal(asked.body.line_items[0].price, "price_pack_5");
+  assert.equal(asked.body.success_url, `${BACK}?lang=ca&bought={CHECKOUT_SESSION_ID}`);
+  assert.deepEqual({ ...asked.body.payment_intent_data.metadata }, { game: "verba", player: p.id, pack: "5" });
+  const id = session().id;
+  assert.equal((await s.post("/account/buy/check", { session: id }, p.token)).body.state, "open");
+  st.payOnce(id);
+  const other = await player();
+  assert.equal((await s.post("/account/buy/check", { session: id }, other.token)).body.state, "no", "only one's own");
+  assert.equal((await s.post("/account/buy/check", { session: id }, p.token)).body.state, "paid");
+  assert.equal(await tell("checkout.session.completed", session()), 200);
+  const a = await account(p);
+  assert.equal(a.left.inspirations, before + 260, "given once, whichever comes first");
+  assert.equal(a.subscriber, false);
+  assert.equal(a.plan, "email", "the plan stays");
+  // Spent some; the money goes back: what is left of it is over, what was spent stays spent.
+  await s.post("/service/take", { id: "take-pack-1", player: p.id, kind: "inspirations", usd: (before + 10) / 100 });
+  assert.equal((await account(p)).left.inspirations, 250);
+  assert.equal(await tell("charge.refunded", { refunded: true, payment_intent: session().payment_intent, customer: "cus_x", created: now() }), 200);
+  assert.equal((await account(p)).left.inspirations, 0);
+});
+
+test("a pack's page that nobody came back from: the round finds it paid", async () => {
+  const p = await player();
+  const before = (await account(p)).left.inspirations;
+  await s.post("/account/buy", { back: BACK, pack: "5" }, p.token);
+  st.payOnce(session().id);
+  await subs.round();
+  assert.equal((await account(p)).left.inspirations, before + 260);
 });
