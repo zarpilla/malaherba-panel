@@ -28,11 +28,11 @@ owner   ───────────────── panel page ───
 4. Optional: `GET /api/panel/stats` (`{stats: [{label, value}]}`) and `GET /api/panel/players/<id>`
    (`{tables: [{title, heads, rows}]}`) in the game's server, with the same key, and `GAME_URL_<ID>` here: the panel shows them.
 
-VERBA's client of all this is `game/server/src/panel.ts`.
+VERBA's client of all this is `../verba/game/server/src/panel.ts`.
 
 ## On the server
 
-`deploy/`: `compose.yaml` and `.env.example`. The image is made and uploaded by `.github/workflows/image.yml`. How it all goes together is in the game's `deploy/README.md`.
+`deploy/`: `compose.yaml` and `.env.example`. The image is made and uploaded by `.github/workflows/image.yml`. How it all goes together is in `../verba/game/deploy/README.md`.
 
 ## Selling a subscription (Stripe)
 
