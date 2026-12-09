@@ -7,7 +7,7 @@ import { fromGame, playerIp } from "./gameauth.ts";
 import type { Game } from "./games.ts";
 import { forTheGame, setting } from "./settings.ts";
 import { addSpend } from "./spend.ts";
-import { count, valid, type Ev } from "./stats.ts";
+import { count, originOf, valid, type Ev } from "./stats.ts";
 
 // What a game's server asks for itself: who a token is, one of what a player has, the settings, what happened to the accounts.
 
@@ -90,11 +90,12 @@ serviceRoutes.get("/settings", fromGame((g, _req, res) => res.json({ settings: f
 
 serviceRoutes.get("/events", fromGame((_g, req, res) => res.json({ events: eventsAfter(Math.max(0, Math.floor(Number(req.query.after)) || 0)) })));
 
-/** How much the game is played, as its server saw it: {ev, v, player}; with a player, it is also of their account. */
+/** How much the game is played, as its server saw it: {ev, v, player, o}; with a player, it is also of their account. `o`,
+ * where it is played from (web, itch, escriptori), if the server knows it. */
 serviceRoutes.post("/play", fromGame((g, req, res) => {
-  const { ev, player = null } = (req.body ?? {}) as { ev?: unknown; player?: unknown };
+  const { ev, player = null, o } = (req.body ?? {}) as { ev?: unknown; player?: unknown; o?: unknown };
   const ok = valid(req.body, g);
   if (!ok || (player !== null && typeof player !== "string")) return res.status(400).json({ error: "bad event" });
-  count(g, ev as Ev, ok[0], ok[1], player as string | null);
+  count(g, ev as Ev, ok[0], ok[1], player as string | null, originOf(o, ""));
   res.json({ ok: true });
 }));

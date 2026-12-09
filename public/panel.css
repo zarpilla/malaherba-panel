@@ -51,6 +51,12 @@ main p { margin: 0 0 12px; max-width: 75ch; }
 .bars { height: 130px; margin-top: 12px; padding: 12px; border: 2px solid var(--line); background: var(--night-2); }
 .bars svg { display: block; width: 100%; height: 100%; }
 .bars rect { fill: var(--accent); }
+/* Where it is played from: the same colour in the bars and in the legend, whichever the game's accent is. */
+.o-web { --o: #9cc46a; } .o-itch { --o: #f0716c; } .o-escriptori { --o: #6fa8dc; } .o-altres { --o: #e0b84f; } .o-cap { --o: #6d6684; }
+.bars rect[class] { fill: var(--o); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0; color: var(--ink-dim); font-size: .92rem; }
+td .legend { margin: 0; color: inherit; font-size: inherit; }
+.legend i { display: inline-block; width: .8em; height: .8em; margin-right: 6px; background: var(--o); vertical-align: -1px; }
 
 .wide { overflow-x: auto; border: 2px solid var(--line); background: var(--night-2); }
 .wide + .wide { margin-top: 14px; }

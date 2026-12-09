@@ -15,7 +15,7 @@ if (!rows.length) throw new Error(`no rows in ${file}: copy its -wal file too, i
 // (the import of stats.ts makes the table, and nothing else is needed of it)
 await import("./stats.ts");
 together(() => {
-  const add = db.prepare("INSERT INTO counters (day, game, ev, v, n) VALUES (?, ?, ?, ?, ?) ON CONFLICT (day, game, ev, v) DO UPDATE SET n = n + excluded.n");
+  const add = db.prepare("INSERT INTO counters (day, game, origin, ev, v, n) VALUES (?, ?, '', ?, ?, ?) ON CONFLICT (day, game, origin, ev, v) DO UPDATE SET n = n + excluded.n");
   for (const r of rows) add.run(r.dia, r.joc, r.ev, r.v, r.n);
   db.prepare("INSERT INTO stats_imports (source, at, rows) VALUES ('malaherbasoft-api', ?, ?)").run(new Date().toISOString(), rows.length);
 });

@@ -78,20 +78,28 @@ const table = (heads, rows) => el("div", { class: "wide" }, el("table", {}, el("
 const link = (g, page, label) => el("a", { href: `#${g.id}/${page}` }, label);
 const dash = (x) => x ?? "—";
 
-/** Bars, one an item: `value` of each, and what its title says. */
-function bars(items, value, title) {
+/** Bars, one an item: `value` of each, and what its title says. With `parts` (each item's [class, value]), a bar is stacked. */
+function bars(items, value, title, parts = null) {
   const max = Math.max(...items.map(value), 0.01);
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   for (const [k, v] of Object.entries({ viewBox: `0 0 ${Math.max(items.length, 10) * 20} 100`, preserveAspectRatio: "none", role: "img" })) svg.setAttribute(k, v);
   items.forEach((d, i) => {
-    const r = document.createElementNS(NS, "rect");
-    const h = value(d) ? Math.max(1, (value(d) / max) * 100) : 0;
-    for (const [k, v] of Object.entries({ x: i * 20 + 2, y: 100 - h, width: 16, height: h })) r.setAttribute(k, v);
+    const g = document.createElementNS(NS, "g");
     const t = document.createElementNS(NS, "title");
     t.textContent = title(d);
-    r.append(t);
-    svg.append(r);
+    g.append(t);
+    let y = 100;
+    for (const [cls, n] of parts ? parts(d) : [["", value(d)]]) {
+      if (!n) continue;
+      const h = Math.max(1, (n / max) * 100);
+      const r = document.createElementNS(NS, "rect");
+      for (const [k, v] of Object.entries({ x: i * 20 + 2, y: y - h, width: 16, height: h })) r.setAttribute(k, v);
+      if (cls) r.setAttribute("class", cls);
+      g.append(r);
+      y -= h;
+    }
+    svg.append(g);
   });
   return el("div", { class: "bars" }, svg);
 }
@@ -103,6 +111,10 @@ function daysPicker() {
   return el("div", { class: "row" }, select);
 }
 
+/** Where a game is played from, as the panel says it: in this order. '' is what was counted before 2026-12-09. */
+const ORIGINS = { web: "Web", itch: "itch.io", escriptori: "Escriptori", altres: "Altres", "": "Sense origen" };
+const originClass = (o) => `o-${o || "cap"}`;
+
 const minutes = (n) => (n >= 120 ? `${num(n / 60, 1)} h` : `${num(n)} min`);
 
 /** How much a game is played: sessions, time, each day, and how far they get. */
@@ -113,8 +125,11 @@ function playedOf(g, p) {
   const by = new Map(p.daily.map((d) => [d.day, d]));
   for (let i = days - 1; i >= 0; i--) {
     const day = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
-    all.push(by.get(day) ?? { day, sessions: 0, minutes: 0 });
+    all.push(by.get(day) ?? { day, sessions: 0, minutes: 0, origins: {} });
   }
+  // The origins it has, in their order.
+  const origins = Object.keys(ORIGINS).filter((o) => p.origins?.[o]);
+  const ofDay = (d) => origins.filter((o) => d.origins?.[o]).map((o) => `${ORIGINS[o]} ${num(d.origins[o])}`).join(", ");
   const reached = (label, counts, sort) => {
     const list = Object.entries(counts).sort(sort);
     return list.length ? [el("h3", {}, label), table(["", { num: "Hi arriben" }, { num: "De les noves" }], list.map(([k, n]) => el("tr", {}, el("td", {}, k), el("td", { class: "num" }, num(n)), el("td", { class: "num" }, p.news ? `${num((n / p.news) * 100)} %` : "—"))))] : [];
@@ -124,8 +139,15 @@ function playedOf(g, p) {
       card(num(p.sessions), "sessions"), card(num(p.news), "partides noves"), card(num(p.carriedOn), "continuades"),
       card(minutes(p.minutes), "jugat en total"), card(p.perSession == null ? "—" : minutes(p.perSession), "per sessió"),
       g.accounts && card(num(p.players), "jugadors amb compte")),
-    bars(all, (d) => d.sessions, (d) => `${date(d.day)}: ${num(d.sessions)} sessions, ${minutes(d.minutes)}`),
+    bars(all, (d) => d.sessions, (d) => `${date(d.day)}: ${num(d.sessions)} sessions, ${minutes(d.minutes)}${d.sessions ? ` (${ofDay(d)})` : ""}`, (d) => origins.map((o) => [originClass(o), d.origins?.[o] ?? 0])),
+    origins.length && el("p", { class: "legend" }, origins.map((o) => el("span", {}, el("i", { class: originClass(o) }), ORIGINS[o]))),
     el("p", { class: "hint" }, "Sessions de cada dia. Una sessió és una partida nova o una de desada que es continua; el temps només compta amb la pestanya a la vista i algú que hi juga. No compten els navegadors que demanen no ser seguits."),
+    origins.length && el("h3", {}, "D'on es juga"),
+    origins.length && table(["", { num: "Sessions" }, { num: "Per sessió" }, { num: "En total" }], origins.map((o) => {
+      const x = p.origins[o];
+      return el("tr", {}, el("td", {}, el("span", { class: "legend" }, el("span", {}, el("i", { class: originClass(o) }), ORIGINS[o]))), el("td", { class: "num" }, num(x.sessions)), el("td", { class: "num" }, x.sessions ? minutes(Math.round((x.minutes / x.sessions) * 10) / 10) : "—"), el("td", { class: "num" }, minutes(x.minutes)));
+    })),
+    p.origins?.[""] && el("p", { class: "hint" }, "Sense origen: el que es va comptar abans del 9 de desembre de 2026. Des de llavors, el que arriba sense dir d'on ve són els jocs pujats a itch.io abans d'aquell dia."),
     ...reached("Fins on arriben: actes", Object.fromEntries(Object.entries(p.acts).map(([k, n]) => [`Acte ${k}`, n])), ([a], [b]) => a.localeCompare(b, "ca", { numeric: true })),
     ...reached("Missions fetes", p.missions, ([, a], [, b]) => b - a),
     ...reached("Finals", p.endings, ([, a], [, b]) => b - a),

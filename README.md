@@ -36,7 +36,10 @@ VERBA's client of all this is `../verba/game/server/src/panel.ts`.
 
 `src/stats.ts`. Two things, apart:
 
-- **Of everyone, anonymous** (`counters`): a count a day, game and event, and nothing else: no address, id or time of day.
+- **Of everyone, anonymous** (`counters`): a count a day, game, origin and event, and nothing else: no address, id or time of
+  day. The origin is where the game is played from, as the game says it (`"o"`: `web`, `itch`, `escriptori`, or else `altres`).
+  What was counted before 2026-12-09 has none; from then, a browser that says nothing is a build from before, and those
+  are only left on itch.io, so it is `itch`. A game's server may say it too; if it does not, there is none.
   The games with no server of their own send it from the browser to `POST /api/e` (`https://malaherbasoft.cat/api/e`, from
   the site, itch.io or the desktop), with `jocs-benne/adapters/benne/runtime/estadistiques.ts` and Vesper's `vol/src/estadistiques.ts`;
   VERBA, through its server (`POST /api/service/play`). No browser that asks not to be tracked (GPC, DNT) sends anything.

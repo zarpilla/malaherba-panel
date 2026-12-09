@@ -24,7 +24,19 @@ test("from the browser: only what is an event of a game, and nothing of who send
   assert.equal(await beacon(JSON.stringify({ joc: "ferro-9", ev: "final", v: "x".repeat(600) })), 413);
   const rows = db.prepare("SELECT * FROM counters").all();
   assert.ok(!JSON.stringify(rows).includes("203.0.113"), "no address is kept");
-  assert.deepEqual(Object.keys(rows[0] as object).sort(), ["day", "ev", "game", "n", "v"]);
+  assert.deepEqual(Object.keys(rows[0] as object).sort(), ["day", "ev", "game", "n", "origin", "v"]);
+});
+
+test("from the browser: where it is played from, and with nothing said, itch.io", async () => {
+  for (const o of ["web", "itch", "escriptori", "altres"]) assert.equal(await beacon({ joc: "ni-un-ou", ev: "nova", o }, "192.0.2.9"), 204);
+  assert.equal(await beacon({ joc: "ni-un-ou", ev: "nova", o: "<b>" }, "192.0.2.9"), 204, "anything else is «altres»");
+  assert.equal(await beacon({ joc: "ni-un-ou", ev: "temps", v: "120", o: "web" }, "192.0.2.9"), 204);
+  const by = Object.fromEntries((db.prepare("SELECT origin, SUM(n) AS n FROM counters WHERE game = 'ni-un-ou' AND ev = 'nova' GROUP BY origin").all() as { origin: string; n: number }[]).map((r) => [r.origin, r.n]));
+  assert.deepEqual(by, { web: 1, itch: 1, escriptori: 1, altres: 2 });
+  const p = (await admin("/games/ni-un-ou?days=7")).body.played;
+  assert.deepEqual(p.origins, { web: { sessions: 1, minutes: 2 }, itch: { sessions: 1, minutes: 0 }, escriptori: { sessions: 1, minutes: 0 }, altres: { sessions: 2, minutes: 0 } });
+  assert.deepEqual(p.daily[0].origins, { web: 1, itch: 1, escriptori: 1, altres: 2 });
+  assert.equal(db.prepare("SELECT origin FROM counters WHERE game = 'ferro-9' LIMIT 1").get()!.origin, "itch", "the older builds say nothing");
 });
 
 test("from the browser: so many a minute from an address", async () => {
@@ -61,6 +73,9 @@ test("a game's server tells it, and with a player it is also their account's", a
   assert.equal((await s.post("/service/play", { ev: "nova", player: 7 })).status, 400);
   const verba = (await admin("/games/verba")).body.played;
   assert.deepEqual([verba.sessions, verba.minutes, verba.players], [2, 5, 1]);
+  assert.deepEqual(verba.origins, { "": { sessions: 2, minutes: 5 } }, "its server did not say where from");
+  assert.equal((await s.post("/service/play", { ev: "nova", o: "web" })).status, 200);
+  assert.equal((await admin("/games/verba")).body.played.origins.web.sessions, 1);
   assert.deepEqual((await admin(`/games/verba/players/${p.id}`)).body.played, { sessions: 1, minutes: 5, days: 1, last: new Date().toISOString().slice(0, 10) });
   assert.equal((await s.get("/account/export", p.token)).body.played[0].seconds, 300, "they can read it");
 
@@ -79,4 +94,20 @@ test("a game's server tells it, and with a player it is also their account's", a
   deleteAccount(account.id);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM player_time").get()!.n, 0);
   assert.equal((await admin("/games/verba")).body.played.minutes, 6);
+});
+
+test("what was counted before there was an origin stays, with none", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { execFileSync } = await import("node:child_process");
+  const file = join(mkdtempSync(join(tmpdir(), "panel-")), "old.db");
+  const old = new DatabaseSync(file);
+  old.exec("CREATE TABLE counters (day TEXT NOT NULL, game TEXT NOT NULL, ev TEXT NOT NULL, v TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, game, ev, v)) WITHOUT ROWID");
+  old.exec("INSERT INTO counters VALUES ('2026-12-08', 'aigua-verne', 'nova', '', 1), ('2026-12-08', 'aigua-verne', 'temps', '', 1099)");
+  old.close();
+  execFileSync(process.execPath, ["-e", 'await import("./src/stats.ts")', "--input-type=module"], { env: { ...process.env, DB_FILE: file }, stdio: "pipe" });
+  const rows = new DatabaseSync(file, { readOnly: true }).prepare("SELECT origin, ev, n FROM counters ORDER BY ev").all();
+  assert.deepEqual(rows.map((r) => ({ ...r })), [{ origin: "", ev: "nova", n: 1 }, { origin: "", ev: "temps", n: 1099 }]);
 });

@@ -1,11 +1,11 @@
 import { onForget, onMerge } from "./accounts.ts";
-import { db } from "./db.ts";
+import { db, together } from "./db.ts";
 import { GAMES, type Game } from "./games.ts";
 
 // How much each game is played. Two things, apart:
-// - `counters`: of everyone, anonymous. One row a day, game, event and value, with a count; no address, id or time of day
-//   (it was malaherbasoft/api until 2026-12). The games with no server of their own send it from the browser (/api/e), the
-//   others through their server (/api/service/play).
+// - `counters`: of everyone, anonymous. One row a day, game, where it is played from, event and value, with a count; no
+//   address, id or time of day (it was malaherbasoft/api until 2026-12). The games with no server of their own send it from
+//   the browser (/api/e), the others through their server (/api/service/play).
 // - `player_time`: of each account, a day at a time, only from a game's server that knows who plays. It goes with the
 //   account: it is in what a player can read of theirs, and it is forgotten with them.
 
@@ -13,10 +13,11 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS counters (
     day TEXT NOT NULL,
     game TEXT NOT NULL,
+    origin TEXT NOT NULL DEFAULT '',
     ev TEXT NOT NULL,
     v TEXT NOT NULL,
     n INTEGER NOT NULL,
-    PRIMARY KEY (day, game, ev, v)
+    PRIMARY KEY (day, game, origin, ev, v)
   ) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS player_time (
     game TEXT NOT NULL,
@@ -28,6 +29,17 @@ db.exec(`
   ) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS player_time_of ON player_time (player_id);
 `);
+// Counted before there was an origin (until 2026-12-09): it stays, with none ('').
+if (!(db.prepare("PRAGMA table_info(counters)").all() as { name: string }[]).some((c) => c.name === "origin")) {
+  together(() => {
+    db.exec(`
+      ALTER TABLE counters RENAME TO counters_old;
+      CREATE TABLE counters (day TEXT NOT NULL, game TEXT NOT NULL, origin TEXT NOT NULL DEFAULT '', ev TEXT NOT NULL, v TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, game, origin, ev, v)) WITHOUT ROWID;
+      INSERT INTO counters (day, game, origin, ev, v, n) SELECT day, game, '', ev, v, n FROM counters_old;
+      DROP TABLE counters_old;
+    `);
+  });
+}
 onForget.push((playerId) => db.prepare("DELETE FROM player_time WHERE player_id = ?").run(playerId));
 // A player with no email who signs in as their account: the time they played is the account's.
 onMerge.push((from, to) => {
@@ -40,6 +52,11 @@ onMerge.push((from, to) => {
 /** A session cannot add more than this at once (forgotten tabs, odd clocks). */
 export const MOST_SECONDS = 4 * 3600;
 export type Ev = "nova" | "continua" | "acte" | "final" | "missio" | "temps";
+/** Where a game is played from: the studio's web, itch.io, the desktop version, or anywhere else. '' is not known. */
+export const ORIGINS = ["web", "itch", "escriptori", "altres"] as const;
+export type Origin = (typeof ORIGINS)[number] | "";
+/** What a game says of where it is played from: one of ORIGINS, anything else is "altres", and nothing is `none`. */
+export const originOf = (o: unknown, none: Origin): Origin => (o == null ? none : (ORIGINS as readonly unknown[]).includes(o) ? (o as Origin) : "altres");
 /** A new game or one carried on: each is a session. */
 const SESSION: Ev[] = ["nova", "continua"];
 
@@ -69,25 +86,27 @@ export function valid(body: unknown, game: Game): [string, number] | null {
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
-const add = db.prepare("INSERT INTO counters (day, game, ev, v, n) VALUES (?, ?, ?, ?, ?) ON CONFLICT (day, game, ev, v) DO UPDATE SET n = n + excluded.n");
+const add = db.prepare("INSERT INTO counters (day, game, origin, ev, v, n) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (day, game, origin, ev, v) DO UPDATE SET n = n + excluded.n");
 const addPlayer = db.prepare(
   `INSERT INTO player_time (game, player_id, day, sessions, seconds) VALUES (?, ?, ?, ?, ?)
    ON CONFLICT (game, player_id, day) DO UPDATE SET sessions = sessions + excluded.sessions, seconds = seconds + excluded.seconds`,
 );
 
 /** Counts an event of everyone's; with `player` (from a game's server), also the account's time. */
-export function count(game: Game, ev: Ev, v: string, n: number, player: string | null = null, day = today()) {
-  add.run(day, game.id, ev, v, n);
+export function count(game: Game, ev: Ev, v: string, n: number, player: string | null = null, origin: Origin = "", day = today()) {
+  add.run(day, game.id, origin, ev, v, n);
   if (player && (SESSION.includes(ev) || ev === "temps") && db.prepare("SELECT 1 FROM players WHERE id = ?").get(player))
     addPlayer.run(game.id, player, day, SESSION.includes(ev) ? 1 : 0, ev === "temps" ? n : 0);
 }
 
-/** The body of /api/e: {"joc": "ferro-9", "ev": "acte", "v": "2"}. False when it is not good. */
+/** The body of /api/e: {"joc": "ferro-9", "ev": "acte", "v": "2", "o": "web"}. False when it is not good. */
 export function countFromBrowser(body: unknown): boolean {
   const game = GAMES.find((g) => g.id === (body as { joc?: unknown } | null)?.joc);
   const ok = game && valid(body, game);
   if (!game || !ok) return false;
-  count(game, (body as { ev: Ev }).ev, ok[0], ok[1]);
+  // With no "o": a game built before 2026-12-09. Those on the web and Vesper were published again then; what is left of them
+  // is on itch.io, which is not uploaded again for now.
+  count(game, (body as { ev: Ev }).ev, ok[0], ok[1], null, originOf((body as { o?: unknown }).o, "itch"));
   return true;
 }
 
@@ -102,8 +121,10 @@ export interface Summary {
   acts: Record<string, number>;
   missions: Record<string, number>;
   endings: Record<string, number>;
-  /** Each day with anything: sessions and minutes. */
-  daily: { day: string; sessions: number; minutes: number }[];
+  /** Each day with anything: sessions and minutes, and the sessions of each origin. */
+  daily: { day: string; sessions: number; minutes: number; origins: Partial<Record<Origin, number>> }[];
+  /** Where it is played from: sessions and minutes of each origin ('' is not known). */
+  origins: Partial<Record<Origin, { sessions: number; minutes: number }>>;
 }
 
 const since = (days: number) => new Date(Date.now() - (days - 1) * 86_400_000).toISOString().slice(0, 10);
@@ -111,22 +132,35 @@ const since = (days: number) => new Date(Date.now() - (days - 1) * 86_400_000).t
 /** Of every game, the last `days` days (today is one). */
 export function summaries(days: number): Record<string, Summary> {
   const out: Record<string, Summary> = {};
-  const of = (game: string) => (out[game] ??= { sessions: 0, news: 0, carriedOn: 0, minutes: 0, perSession: null, acts: {}, missions: {}, endings: {}, daily: [] });
-  const rows = db.prepare("SELECT day, game, ev, v, n FROM counters WHERE day >= ? ORDER BY day").all(since(days)) as { day: string; game: string; ev: Ev; v: string; n: number }[];
+  const of = (game: string) => (out[game] ??= { sessions: 0, news: 0, carriedOn: 0, minutes: 0, perSession: null, acts: {}, missions: {}, endings: {}, daily: [], origins: {} });
+  const rows = db.prepare("SELECT day, game, origin, ev, v, n FROM counters WHERE day >= ? ORDER BY day").all(since(days)) as { day: string; game: string; origin: Origin; ev: Ev; v: string; n: number }[];
   const seconds: Record<string, number> = {};
-  const daily = new Map<string, { day: string; sessions: number; seconds: number }>();
+  const daily = new Map<string, { day: string; sessions: number; seconds: number; origins: Partial<Record<Origin, number>> }>();
+  const originSeconds = new Map<string, Partial<Record<Origin, number>>>();
   for (const r of rows) {
     const s = of(r.game);
-    const d = daily.get(`${r.game} ${r.day}`) ?? { day: r.day, sessions: 0, seconds: 0 };
+    const d = daily.get(`${r.game} ${r.day}`) ?? { day: r.day, sessions: 0, seconds: 0, origins: {} };
     daily.set(`${r.game} ${r.day}`, d);
-    if (r.ev === "nova") (s.news += r.n), (d.sessions += r.n);
-    else if (r.ev === "continua") (s.carriedOn += r.n), (d.sessions += r.n);
-    else if (r.ev === "temps") (seconds[r.game] = (seconds[r.game] ?? 0) + r.n), (d.seconds += r.n);
-    else if (r.ev === "acte") s.acts[r.v] = (s.acts[r.v] ?? 0) + r.n;
+    const o = () => (s.origins[r.origin] ??= { sessions: 0, minutes: 0 });
+    if (SESSION.includes(r.ev)) {
+      if (r.ev === "nova") s.news += r.n;
+      else s.carriedOn += r.n;
+      d.sessions += r.n;
+      d.origins[r.origin] = (d.origins[r.origin] ?? 0) + r.n;
+      o().sessions += r.n;
+    } else if (r.ev === "temps") {
+      seconds[r.game] = (seconds[r.game] ?? 0) + r.n;
+      d.seconds += r.n;
+      const os = originSeconds.get(r.game) ?? {};
+      originSeconds.set(r.game, os);
+      os[r.origin] = (os[r.origin] ?? 0) + r.n;
+      o();
+    } else if (r.ev === "acte") s.acts[r.v] = (s.acts[r.v] ?? 0) + r.n;
     else if (r.ev === "missio") s.missions[r.v] = (s.missions[r.v] ?? 0) + r.n;
     else if (r.ev === "final") s.endings[r.v] = (s.endings[r.v] ?? 0) + r.n;
   }
-  for (const [key, d] of daily) of(key.split(" ")[0]).daily.push({ day: d.day, sessions: d.sessions, minutes: Math.round(d.seconds / 60) });
+  for (const [key, d] of daily) of(key.split(" ")[0]).daily.push({ day: d.day, sessions: d.sessions, minutes: Math.round(d.seconds / 60), origins: d.origins });
+  for (const [game, os] of originSeconds) for (const [origin, n] of Object.entries(os)) of(game).origins[origin as Origin]!.minutes = Math.round(n / 60);
   for (const [game, s] of Object.entries(out)) {
     s.sessions = s.news + s.carriedOn;
     s.minutes = Math.round((seconds[game] ?? 0) / 60);
