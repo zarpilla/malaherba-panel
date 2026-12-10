@@ -175,9 +175,11 @@ function playedOf(g, p) {
 async function home() {
   const o = await api(`/overview?days=${days}`);
   games = o.games;
+  reportsNew = o.reports?.new ?? 0;
   nav();
   const all = games.reduce((t, g) => ({ sessions: t.sessions + (g.played?.sessions ?? 0), minutes: t.minutes + (g.played?.minutes ?? 0) }), { sessions: 0, minutes: 0 });
   main.replaceChildren(
+    reportsNew > 0 && el("div", { class: "note" }, el("a", { href: "#safata" }, reportsNew === 1 ? "Hi ha 1 informe nou a la safata." : `Hi ha ${reportsNew} informes nous a la safata.`)),
     el("h2", {}, "Jocs"),
     daysPicker(),
     el("div", { class: "cards" }, card(num(all.sessions), `sessions, els últims ${DAYS[days]}`), card(minutes(all.minutes), "jugat en total"), card(all.sessions ? minutes(Math.round((all.minutes / all.sessions) * 10) / 10) : "—", "per sessió")),
@@ -356,6 +358,90 @@ async function player(id) {
   );
 }
 
+// --- The inbox: what players report from inside the games (task 1053) ---------------------------------
+
+const RSTATUS = { new: "Nou", task: "És una tasca", joined: "Ajuntat a una tasca", discarded: "Descartat", closed: "Tancat" };
+const RFILTER = { new: "Nous", open: "Oberts", discarded: "Descartats", closed: "Tancats", all: "Tots" };
+const KIND = { error: "error", millora: "millora", idea: "idea", contingut: "contingut" };
+let reportFilter = "new";
+let reportsNew = 0;
+const gameName = (id) => games.find((g) => g.id === id)?.name ?? id;
+const taskTag = (r) => r.task && el("span", { class: "tag ok" }, `tasca ${r.task}`);
+
+async function inbox() {
+  const o = await api(`/reports?status=${reportFilter}`);
+  reportsNew = o.counts.new ?? 0;
+  nav("safata");
+  const select = el("select", { ariaLabel: "Quins" }, Object.entries(RFILTER).map(([k, label]) => el("option", { value: k, selected: k === reportFilter }, `${label}${k in o.counts ? ` (${o.counts[k]})` : ""}`)));
+  select.addEventListener("change", () => ((reportFilter = select.value), void route()));
+  main.replaceChildren(
+    el("h2", {}, "Safata"),
+    el("p", { class: "hint" }, "El que els jugadors envien des dels jocs (botó «Informa»). Una IA en fa el títol i l'esborrany; en fas una tasca, l'ajuntes a una que ja hi ha o el descartes. Qui deixa el correu rep un avís quan el tanques."),
+    !o.ai.length && el("div", { class: "note" }, "Cap IA: falten ANTHROPIC_API_KEY i ZAI_API_KEY al .env del panell. Els informes es guarden tal com arriben."),
+    !o.mail && el("div", { class: "note" }, "No s'envien correus (falten SMTP_URL i MAIL_FROM): tancar un informe amb correu fallarà."),
+    el("div", { class: "row" }, select),
+    o.reports.length
+      ? table(["", "Quan", "Joc", "Què", "Tipus", "Estat"], o.reports.map((r) => {
+          const tr = el("tr", { class: "go" },
+            el("td", { class: "num" }, `#${r.id}`),
+            el("td", {}, when(r.at)),
+            el("td", {}, gameName(r.game)),
+            el("td", {}, el("b", {}, r.title), r.summary && el("span", { class: "hint" }, r.summary)),
+            el("td", {}, r.spam && el("span", { class: "tag" }, "brossa?"), r.kind && el("span", { class: "tag" }, KIND[r.kind] ?? r.kind), r.priority && el("span", { class: "tag" }, r.priority), r.duplicateOf && el("span", { class: "tag" }, `com #${r.duplicateOf}?`), r.shots > 0 && el("span", { class: "tag" }, "captura"), r.hasEmail && el("span", { class: "tag" }, "correu")),
+            el("td", {}, RSTATUS[r.status], " ", taskTag(r)));
+          tr.addEventListener("click", () => (location.hash = `safata/${r.id}`));
+          return tr;
+        }))
+      : el("p", { class: "hint" }, "No n'hi ha cap."),
+  );
+}
+
+async function report(id) {
+  const r = await api(`/reports/${id}`);
+  nav("safata");
+  const act = (action, extra = {}) => doing(async () => {
+    const out = await api(`/reports/${id}`, { action, ...extra });
+    toast(out.deleted ? "Esborrat." : `Fet: ${RSTATUS[out.status] ?? out.status}.`);
+    location.hash = out.deleted ? "safata" : location.hash;
+    await route();
+  });
+  const taskInput = el("input", { type: "text", inputMode: "numeric", pattern: "\\d{1,6}", placeholder: "NNN", size: 6, ariaLabel: "Tasca", value: r.task ?? "" });
+  const noteInput = el("input", { type: "text", size: 50, placeholder: "Què s'ha fet (va al correu, opcional)", ariaLabel: "Nota" });
+  const open = ["new", "task", "joined"].includes(r.status);
+  const ai = r.ai;
+  const ctx = Object.entries(r.context ?? {});
+  main.replaceChildren(
+    el("p", {}, el("a", { href: "#safata" }, "‹ Safata")),
+    el("h2", {}, `#${r.id} · `, r.title),
+    el("p", {}, el("span", { class: "tag" }, gameName(r.game)), el("span", { class: "tag" }, RSTATUS[r.status]), taskTag(r), ai?.spam && el("span", { class: "tag" }, "sembla brossa"), ai && el("span", { class: "tag" }, KIND[ai.kind]), ai && el("span", { class: "tag" }, ai.priority), ai?.duplicateOf && el("a", { href: `#safata/${ai.duplicateOf}`, class: "tag" }, `sembla com #${ai.duplicateOf}`), " ", el("span", { class: "hint" }, `${when(r.at)} · idioma ${r.lang}${r.aiBy ? ` · classificat per ${r.aiBy}` : ""}`)),
+    el("h3", {}, "El que va escriure"),
+    el("blockquote", { class: "said" }, r.text),
+    r.email ? el("p", { class: "hint" }, `Correu per avisar-lo: ${r.email} (s'esborra en tancar o descartar).`) : el("p", { class: "hint" }, "No va deixar correu."),
+    r.shots > 0 && el("a", { href: `/api/admin/reports/${r.id}/shots/1`, target: "_blank", rel: "noopener" }, el("img", { class: "shot", src: `/api/admin/reports/${r.id}/shots/1`, alt: "Captura de la partida" })),
+    ai && [
+      el("h3", {}, "Esborrany de la IA"),
+      el("p", {}, ai.description || ai.summary),
+      ai.criteria.length && [el("p", { class: "hint" }, "Criteris d'acceptació"), el("ul", {}, ai.criteria.map((c) => el("li", {}, c)))],
+      ai.questions.length && [el("p", { class: "hint" }, "Preguntes obertes"), el("ul", {}, ai.questions.map((c) => el("li", {}, c)))],
+    ],
+    el("h3", {}, "Context de la partida"),
+    ctx.length ? table(["", "Valor"], ctx.map(([k, v]) => el("tr", {}, el("th", { scope: "row" }, k), el("td", {}, el("code", {}, typeof v === "string" ? v : JSON.stringify(v)))))) : el("p", { class: "hint" }, "Cap."),
+    r.note && el("p", {}, el("span", { class: "hint" }, "Nota: "), r.note),
+    el("h3", {}, "Què en fas"),
+    open && el("p", { class: "hint" }, "Per fer-ne la tasca amb l'esborrany i la captura, des del repo: ", el("code", {}, `node .claude/skills/tasca/tasques.mjs importa ${r.id}`), " (o ", el("code", {}, `--a NNN`), " per ajuntar-lo a una tasca). També es pot marcar a mà:"),
+    open && el("div", { class: "row" }, el("label", {}, "Tasca ", taskInput),
+      Object.assign(el("button", {}, "És aquesta tasca"), { onclick: act("task", { get task() { return taskInput.value; } }) }),
+      Object.assign(el("button", { class: "soft" }, "Ajunta-ho a aquesta tasca"), { onclick: act("join", { get task() { return taskInput.value; } }) })),
+    open && el("div", { class: "row" }, noteInput,
+      Object.assign(el("button", {}, r.email ? "Tanca i avisa" : "Tanca"), { onclick: act("close", { get note() { return noteInput.value; } }) }),
+      Object.assign(el("button", { class: "soft" }, "Descarta"), { onclick: act("discard", { get note() { return noteInput.value; } }) })),
+    el("div", { class: "row" },
+      r.status === "discarded" && Object.assign(el("button", { class: "soft" }, "Torna'l a la safata"), { onclick: act("reopen") }),
+      open && r.canSort && Object.assign(el("button", { class: "soft" }, ai ? "Torna'l a classificar" : "Classifica'l"), { onclick: act("sort") }),
+      Object.assign(el("button", { class: "link" }, "Esborra'l del tot"), { onclick: (e) => confirm("S'esborra per sempre, amb la captura. Segur?") && act("delete")(e) })),
+  );
+}
+
 const PAGES = { resum: "Resum", jugadors: "Jugadors", settings: "Settings" };
 function nav(page = "") {
   const bar = document.querySelector("#nav");
@@ -366,7 +452,8 @@ function nav(page = "") {
     await call("/logout", {}).catch(() => {});
     login();
   });
-  bar.replaceChildren(select, ...(game?.accounts ? Object.entries(PAGES).map(([id, label]) => Object.assign(link(game, id, label), { className: page === id || (page === "jugador" && id === "jugadors") ? "on" : "" })) : []), out);
+  const tray = el("a", { href: "#safata", className: page === "safata" ? "on" : "" }, reportsNew ? `Safata (${reportsNew})` : "Safata");
+  bar.replaceChildren(select, ...(game?.accounts ? Object.entries(PAGES).map(([id, label]) => Object.assign(link(game, id, label), { className: page === id || (page === "jugador" && id === "jugadors") ? "on" : "" })) : []), tray, out);
   bar.hidden = false;
 }
 
@@ -374,8 +461,9 @@ async function route() {
   try {
     if (!games.length) games = (await api(`/overview?days=${days}`)).games;
     const [key, page = "resum", id] = location.hash.slice(1).split("/");
-    game = games.find((x) => x.id === key) ?? null;
+    game = key === "safata" ? null : (games.find((x) => x.id === key) ?? null);
     document.documentElement.style.setProperty("--accent", game?.color ?? "var(--sap)");
+    if (key === "safata") return await (page !== "resum" ? report(page) : inbox());
     if (!game) return await home();
     nav(page);
     if (!game.accounts) return await overview();

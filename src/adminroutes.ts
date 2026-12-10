@@ -8,6 +8,7 @@ import { income, priceOf, subscriptionOf } from "./subscriptions.ts";
 import { mailEnabled } from "./mailer.ts";
 import { ownSettings, setSetting, setting, valid } from "./settings.ts";
 import { spendDays, spentBy, spentToday } from "./spend.ts";
+import { counts, reportRoutes } from "./reports.ts";
 import { playersWhoPlayed, summaries, timeOf } from "./stats.ts";
 
 // The owner's pages: the players and, of each game, what they have left and have used, the money spent, and the settings,
@@ -32,6 +33,9 @@ async function fromServer(g: Game, route: string): Promise<Record<string, unknow
 }
 
 export const adminRoutes = express.Router();
+
+/** What players report from inside the games: reports.ts. */
+adminRoutes.use("/reports", reportRoutes);
 
 const count = (sql: string, ...params: string[]) => (db.prepare(sql).get(...params) as { n: number }).n;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -83,6 +87,7 @@ adminRoutes.get("/overview", (req, res) => {
     anonymous: count("SELECT COUNT(*) AS n FROM players WHERE anonymous = 1"),
     emails: count("SELECT COUNT(*) AS n FROM identities WHERE kind = 'email'"),
     activeToday: count("SELECT COUNT(DISTINCT player_id) AS n FROM sessions WHERE used_on = ?", today()),
+    reports: counts(),
     games: GAMES.map((g) => ({ ...described(g), ...figures(g), played: played[g.id] ?? null })),
   });
 });

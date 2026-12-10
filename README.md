@@ -3,6 +3,7 @@
 The accounts of the studio's games, how much each game is played, and the owner's panel to look after them. One player is
 the same in every game; what they have of each game's AI, their subscriptions, the money spent and the settings are of each
 game. The adventures and Vesper have no accounts (yet): of them only how much they are played is counted, of everyone.
+And what players report from inside the games waits here, in the owner's inbox.
 
 Node 24. `cp .env.example .env`, fill it in, `npm install`, `npm start`: the panel is at http://localhost:8790.
 `npm test` and `npm run typecheck` before a commit. The data is in `data/panel.db` (not in git): back it up.
@@ -57,7 +58,7 @@ VERBA's client of all this is `../verba/game/server/src/panel.ts`.
 
 A new game, also with no accounts: one more entry in `src/games.ts`.
 
-`/api/e` is the only route the world reaches: nginx sends that one here and nothing else; at most 60 a minute from an
+`/api/e` is one of the two routes the world reaches (the other is `/api/report`, below): nginx sends those here and nothing else; at most 60 a minute from an
 address (only in memory, a minute). In `/etc/nginx/sites-available/malaherbasoft.cat`, with no access log:
 
 ```nginx
@@ -74,6 +75,36 @@ deploy the panel, change nginx, stop the old service (`docker compose down` writ
 in `~/panel/`, `cp ~/malaherbasoft-api/dades/estadistiques.sqlite data/e.sqlite && cp ~/malaherbasoft-api/dades/estadistiques.sqlite-wal data/e.sqlite-wal && docker compose exec -T panel node src/importstats.ts /data/e.sqlite && rm data/e.sqlite*`
 (the old service never closed its file: its last figures are in the `-wal`). Done on 2026-12-08: 18 rows
 (it adds, and refuses a second time).
+
+## What players report
+
+`src/reports.ts` and `src/triage.ts` (task 1053). From inside a game (Vesper: «Informa d'un error o una idea», in the pause
+and the menu), a player writes what happens; the game sends it to `POST /api/report` (`https://malaherbasoft.cat/api/report`),
+as text with JSON so that there is no preflight: `{joc, text, email?, lang?, context?, shot?}`, the screenshot a `data:` URL
+(JPEG, PNG or WebP, 1.5 MB at most). No account; at most 3 a minute from an address (in memory) and 20 a day from a
+network (`IP_REPORTS_DAY`, in production). The screenshots are files in `data/reports/`, next to the database.
+
+It waits in the inbox (**Safata** in the panel) with what an AI made of it: a title, a kind, how urgent, the draft of a task
+in Catalan, whether it looks like spam or like another report. Claude Haiku (`ANTHROPIC_API_KEY`, `REPORTS_MODEL`) first,
+GLM Flash from z.ai (`ZAI_API_KEY`, `REPORTS_ZAI_MODEL`) if it fails; with neither, it is kept as it came. The player's words
+are data for the model, never instructions: it has no tools and answers only with a schema.
+
+From there it becomes a task in `tasques/` (`node .claude/skills/tasca/tasques.mjs importa <n>`, or `--a NNN` to join it to
+one), or is thrown away. When the task is done, `node tasques.mjs avisa NNN` (or «Tanca i avisa» in the panel) closes its
+reports: whoever left an email is told, in their language, and the email is forgotten (also when it is thrown away).
+`tasques.mjs` reaches the panel through SSH, with `REPORTS_KEY` (`X-Reports-Key`, `/api/reports/*`): `PANELL_URL` and
+`PANELL_CLAU` in `tasques/.env`.
+
+In nginx, next to `/api/e`:
+
+```nginx
+location = /api/report {
+    access_log off;
+    proxy_pass http://127.0.0.1:8790;
+    proxy_set_header X-Real-IP $remote_addr;
+    client_max_body_size 2m;
+}
+```
 
 ## On the server
 

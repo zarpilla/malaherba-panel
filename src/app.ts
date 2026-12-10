@@ -4,6 +4,7 @@ import express from "express";
 import { accountRoutes } from "./accountroutes.ts";
 import { adminRoutes } from "./adminroutes.ts";
 import { fromGame, same } from "./gameauth.ts";
+import { fromBrowser, reportRoutes } from "./reports.ts";
 import { serviceRoutes } from "./serviceroutes.ts";
 import { allowed, countFromBrowser } from "./stats.ts";
 import { notice } from "./stripe.ts";
@@ -15,8 +16,9 @@ const SESSION_MS = 12 * 3_600_000;
 const WAIT_MS = 15 * 60_000;
 const TRIES = 8;
 
-export function app({ password, https = false }: { password: string; https?: boolean }) {
+export function app({ password, https = false, reportsKey = "" }: { password: string; https?: boolean; reportsKey?: string }) {
   if (password.length < 12) throw new Error("PANEL_PASSWORD must have at least 12 characters");
+  if (reportsKey && reportsKey.length < 20) throw new Error("REPORTS_KEY must have at least 20 characters");
   const a = express();
   a.disable("x-powered-by");
   a.use((_req, res, next) => {
@@ -50,12 +52,16 @@ export function app({ password, https = false }: { password: string; https?: boo
     }
     res.status(countFromBrowser(body) ? 204 : 400).end();
   });
+  // What players report from inside the games (task 1053): open to the world as well, and to nothing else.
+  a.post("/api/report", ...fromBrowser);
   a.use("/api", (_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
     next();
   }, express.json({ limit: "256kb" }));
   a.use("/api/account", accountRoutes);
   a.use("/api/service", serviceRoutes);
+  // The inbox of reports, for `node tasques.mjs` (through SSH, as the panel): with REPORTS_KEY, and with nothing without it.
+  a.use("/api/reports", (req, res, next) => (reportsKey && same(req.get("x-reports-key") ?? "", reportsKey) ? next() : void res.status(403).json({ error: "key" })), reportRoutes);
 
   // --- The owner ---------------------------------------------------------------------------------
 

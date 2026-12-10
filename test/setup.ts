@@ -7,7 +7,8 @@ import path from "node:path";
 process.env.DB_FILE = path.join(mkdtempSync(path.join(tmpdir(), "panel-")), "panel.db");
 process.env.GAME_KEY_VERBA = "verba-key-of-the-tests";
 process.env.GAME_URL_VERBA = "";
-for (const k of ["SMTP_URL", "MAIL_FROM", "NODE_ENV", "SECRET", "IP_EMAILS_DAY", "IP_TRIES_DAY"]) delete process.env[k];
+for (const k of ["SMTP_URL", "MAIL_FROM", "NODE_ENV", "SECRET", "IP_EMAILS_DAY", "IP_TRIES_DAY", "IP_REPORTS_DAY", "ANTHROPIC_API_KEY", "ZAI_API_KEY", "ZAI_BASE_URL", "REPORTS_KEY", "REPORTS_DIR"]) delete process.env[k];
+export const REPORTS_KEY = "reports-key-of-the-tests";
 
 export const PASSWORD = "a long password";
 export const mails: string[] = [];
@@ -16,7 +17,7 @@ console.log = (...a: unknown[]) => void (String(a[0]).startsWith("[mail]") ? mai
 
 export async function start() {
   const { app } = await import("../src/app.ts");
-  const server = app({ password: PASSWORD }).listen(0, "127.0.0.1");
+  const server = app({ password: PASSWORD, reportsKey: REPORTS_KEY }).listen(0, "127.0.0.1");
   await new Promise((ok) => server.once("listening", ok));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const call = async (method: string, route: string, body?: unknown, headers: Record<string, string> = {}) => {

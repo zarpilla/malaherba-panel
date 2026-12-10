@@ -6,7 +6,7 @@ import { keyed } from "./secret.ts";
 // kept hashed, and for a day.
 
 db.exec("CREATE TABLE IF NOT EXISTS ip_use (day TEXT NOT NULL, ip TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, ip, kind))");
-const LIMITS = { emails: { env: "IP_EMAILS_DAY", production: 20 }, tries: { env: "IP_TRIES_DAY", production: 60 } };
+const LIMITS = { emails: { env: "IP_EMAILS_DAY", production: 20 }, tries: { env: "IP_TRIES_DAY", production: 60 }, reports: { env: "IP_REPORTS_DAY", production: 20 } };
 
 export function ipAllows(ip: string | undefined, kind: keyof typeof LIMITS): boolean {
   const raw = process.env[LIMITS[kind].env]?.trim();
