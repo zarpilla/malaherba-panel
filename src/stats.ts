@@ -51,7 +51,7 @@ onMerge.push((from, to) => {
 
 /** A session cannot add more than this at once (forgotten tabs, odd clocks). */
 export const MOST_SECONDS = 4 * 3600;
-export type Ev = "nova" | "continua" | "acte" | "final" | "missio" | "temps";
+export type Ev = "nova" | "continua" | "acte" | "final" | "missio" | "fase" | "temps";
 /** Where a game is played from: the studio's web, itch.io, the desktop version, or anywhere else. '' is not known. */
 export const ORIGINS = ["web", "itch", "escriptori", "altres"] as const;
 export type Origin = (typeof ORIGINS)[number] | "";
@@ -76,6 +76,9 @@ export function valid(body: unknown, game: Game): [string, number] | null {
       return /^[a-z0-9_-]{1,40}$/.test(v) ? [v, 1] : null;
     case "missio":
       return game.progress === "missions" && /^[a-z0-9_-]{1,40}$/.test(v) ? [v, 1] : null;
+    // A phase of a mission is reached: "<mission>:<n>", 0 when it starts. To see where players give up.
+    case "fase":
+      return game.progress === "missions" && /^[a-z0-9_-]{1,40}:\d{1,2}$/.test(v) ? [v, 1] : null;
     case "temps": {
       const s = Number(v);
       return Number.isInteger(s) && s > 0 ? ["", Math.min(s, MOST_SECONDS)] : null;
@@ -120,6 +123,8 @@ export interface Summary {
   /** How many reached each act, mission or ending. */
   acts: Record<string, number>;
   missions: Record<string, number>;
+  /** How many reached each phase of each mission: {mission: {phase: n}}, phase 0 is starting it. */
+  phases: Record<string, Record<string, number>>;
   endings: Record<string, number>;
   /** Each day with anything: sessions and minutes, and the sessions of each origin. */
   daily: { day: string; sessions: number; minutes: number; origins: Partial<Record<Origin, number>> }[];
@@ -132,7 +137,7 @@ const since = (days: number) => new Date(Date.now() - (days - 1) * 86_400_000).t
 /** Of every game, the last `days` days (today is one). */
 export function summaries(days: number): Record<string, Summary> {
   const out: Record<string, Summary> = {};
-  const of = (game: string) => (out[game] ??= { sessions: 0, news: 0, carriedOn: 0, minutes: 0, perSession: null, acts: {}, missions: {}, endings: {}, daily: [], origins: {} });
+  const of = (game: string) => (out[game] ??= { sessions: 0, news: 0, carriedOn: 0, minutes: 0, perSession: null, acts: {}, missions: {}, phases: {}, endings: {}, daily: [], origins: {} });
   const rows = db.prepare("SELECT day, game, origin, ev, v, n FROM counters WHERE day >= ? ORDER BY day").all(since(days)) as { day: string; game: string; origin: Origin; ev: Ev; v: string; n: number }[];
   const seconds: Record<string, number> = {};
   const daily = new Map<string, { day: string; sessions: number; seconds: number; origins: Partial<Record<Origin, number>> }>();
@@ -157,6 +162,11 @@ export function summaries(days: number): Record<string, Summary> {
       o();
     } else if (r.ev === "acte") s.acts[r.v] = (s.acts[r.v] ?? 0) + r.n;
     else if (r.ev === "missio") s.missions[r.v] = (s.missions[r.v] ?? 0) + r.n;
+    else if (r.ev === "fase") {
+      const [m, k] = r.v.split(":");
+      const ph = (s.phases[m] ??= {});
+      ph[k] = (ph[k] ?? 0) + r.n;
+    }
     else if (r.ev === "final") s.endings[r.v] = (s.endings[r.v] ?? 0) + r.n;
   }
   for (const [key, d] of daily) of(key.split(" ")[0]).daily.push({ day: d.day, sessions: d.sessions, minutes: Math.round(d.seconds / 60), origins: d.origins });

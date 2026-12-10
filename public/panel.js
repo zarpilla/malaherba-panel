@@ -117,6 +117,22 @@ const originClass = (o) => `o-${o || "cap"}`;
 
 const minutes = (n) => (n >= 120 ? `${num(n / 60, 1)} h` : `${num(n)} min`);
 
+/** Where players give up in each mission (Vesper): how many start it, reach each of its phases, and finish it. */
+function funnel(p) {
+  const list = Object.entries(p.phases ?? {}).sort(([, a], [, b]) => (b[0] ?? 0) - (a[0] ?? 0));
+  if (!list.length) return [];
+  return [
+    el("h3", {}, "On plega la gent: les fases de cada missió"),
+    table(["", { num: "La comencen" }, "Arriben a cada fase", { num: "L'acaben" }], list.map(([m, ph]) => {
+      const start = ph[0] ?? 0;
+      const steps = Object.keys(ph).map(Number).filter((k) => k > 0).sort((a, b) => a - b)
+        .map((k) => `${k + 1}: ${num(ph[k])}${start ? ` (${num((ph[k] / start) * 100)} %)` : ""}`).join(" · ");
+      return el("tr", {}, el("td", {}, m), el("td", { class: "num" }, num(start)), el("td", {}, steps || "—"), el("td", { class: "num" }, num(p.missions[m] ?? 0)));
+    })),
+    el("p", { class: "hint" }, "La fase 1 és començar la missió. Cada fase compta una vegada per pàgina: tornar-la a provar no suma. «L'acaben» és la primera vegada que es fa."),
+  ];
+}
+
 /** How much a game is played: sessions, time, each day, and how far they get. */
 function playedOf(g, p) {
   if (!p || !p.sessions && !p.minutes) return [el("p", { class: "hint" }, `No s'hi ha jugat els últims ${DAYS[days]} (o el joc encara no ho envia).`)];
@@ -150,6 +166,7 @@ function playedOf(g, p) {
     p.origins?.[""] && el("p", { class: "hint" }, "Sense origen: el que es va comptar abans del 9 de desembre de 2026. Des de llavors, el que arriba sense dir d'on ve són els jocs pujats a itch.io abans d'aquell dia."),
     ...reached("Fins on arriben: actes", Object.fromEntries(Object.entries(p.acts).map(([k, n]) => [`Acte ${k}`, n])), ([a], [b]) => a.localeCompare(b, "ca", { numeric: true })),
     ...reached("Missions fetes", p.missions, ([, a], [, b]) => b - a),
+    ...funnel(p),
     ...reached("Finals", p.endings, ([, a], [, b]) => b - a),
   ];
 }

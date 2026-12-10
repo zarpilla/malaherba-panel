@@ -19,7 +19,9 @@ test("from the browser: only what is an event of a game, and nothing of who send
   assert.equal(await beacon({ joc: "ferro-9", ev: "final", v: "bo" }), 204);
   assert.equal(await beacon({ joc: "conjura-avet", ev: "continua" }), 204);
   assert.equal(await beacon({ joc: "vesper", ev: "missio", v: "sis" }), 204);
-  for (const bad of [{ joc: "pong", ev: "nova" }, { joc: "ferro-9", ev: "acte", v: "1" }, { joc: "ferro-9", ev: "missio", v: "sis" }, { joc: "vesper", ev: "acte", v: "2" }, { joc: "ferro-9", ev: "nova", v: "x" }, { joc: "ferro-9", ev: "temps", v: "-3" }, { joc: "ferro-9", ev: "final", v: "<b>" }, "{not json", null])
+  assert.equal(await beacon({ joc: "vesper", ev: "fase", v: "sis:0" }), 204);
+  assert.equal(await beacon({ joc: "vesper", ev: "fase", v: "sis:2" }), 204);
+  for (const bad of [{ joc: "vesper", ev: "fase", v: "sis" }, { joc: "vesper", ev: "fase", v: "sis:x" }, { joc: "ferro-9", ev: "fase", v: "sis:0" }, { joc: "pong", ev: "nova" }, { joc: "ferro-9", ev: "acte", v: "1" }, { joc: "ferro-9", ev: "missio", v: "sis" }, { joc: "vesper", ev: "acte", v: "2" }, { joc: "ferro-9", ev: "nova", v: "x" }, { joc: "ferro-9", ev: "temps", v: "-3" }, { joc: "ferro-9", ev: "final", v: "<b>" }, "{not json", null])
     assert.equal(await beacon(bad), 400, JSON.stringify(bad));
   assert.equal(await beacon(JSON.stringify({ joc: "ferro-9", ev: "final", v: "x".repeat(600) })), 413);
   const rows = db.prepare("SELECT * FROM counters").all();
@@ -56,6 +58,7 @@ test("the owner sees every game: sessions, minutes, and how far they get", async
   assert.equal(ferro.played.perSession, 250);
   assert.deepEqual([ferro.played.acts, ferro.played.endings], [{ 2: 1 }, { bo: 1 }]);
   assert.equal(o.games.find((g: any) => g.id === "vesper").played.missions.sis, 1);
+  assert.deepEqual(o.games.find((g: any) => g.id === "vesper").played.phases, { sis: { 0: 1, 2: 1 } });
   assert.equal(o.games.find((g: any) => g.id === "ultima-arrel").played, null, "not played: nothing");
   const page = (await admin("/games/ferro-9")).body;
   assert.equal(page.played.daily.length, 1);
