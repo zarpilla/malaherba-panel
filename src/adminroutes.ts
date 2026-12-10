@@ -48,6 +48,8 @@ const inGame = (f: (g: Game, req: express.Request, res: express.Response) => unk
 };
 /** How many days back the figures of how much is played go: ?days=, 30 when it does not say. */
 const daysOf = (req: express.Request) => Math.min(3650, Math.max(1, Math.floor(Number(req.query.days)) || 30));
+/** How many days back they end: ?ago=, 0 (today) when it does not say. Yesterday is days=1&ago=1. */
+const agoOf = (req: express.Request) => Math.min(3650, Math.max(0, Math.floor(Number(req.query.ago)) || 0));
 
 /** A game as the page draws it: what there is of it, and what each setting is. */
 const described = (g: Game) => ({
@@ -78,9 +80,11 @@ function figures(g: Game) {
 /** Every game, and the accounts, that are of all of them. */
 adminRoutes.get("/overview", (req, res) => {
   const days = daysOf(req);
-  const played = summaries(days);
+  const ago = agoOf(req);
+  const played = summaries(days, ago);
   res.json({
     days,
+    ago,
     mail: mailEnabled(),
     smtp: !!process.env.SMTP_URL?.trim(),
     players: count("SELECT COUNT(*) AS n FROM players"),
@@ -94,7 +98,8 @@ adminRoutes.get("/overview", (req, res) => {
 
 adminRoutes.get("/games/:game", inGame(async (g, req, res) => {
   const days = daysOf(req);
-  const played = { days, ...(summaries(days)[g.id] ?? null), players: g.accounts ? playersWhoPlayed(g, days) : null };
+  const ago = agoOf(req);
+  const played = { days, ago, ...(summaries(days, ago)[g.id] ?? null), players: g.accounts ? playersWhoPlayed(g, days, ago) : null };
   if (!g.accounts) return res.json({ ...described(g), played });
   res.json({
   ...described(g),

@@ -66,6 +66,17 @@ test("the owner sees every game: sessions, minutes, and how far they get", async
   assert.equal((await admin("/games/ferro-9/players")).status, 404);
 });
 
+test("today and yesterday: a day that ends so many days back", async () => {
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  db.prepare("INSERT INTO counters (day, game, origin, ev, v, n) VALUES (?, 'aigua-verne', 'web', 'nova', '', 3)").run(yesterday);
+  const of = async (q: string) => (await admin(`/games/aigua-verne?${q}`)).body.played;
+  assert.equal((await of("days=1&ago=1")).sessions, 3, "yesterday");
+  assert.equal((await of("days=1&ago=1")).daily[0].day, yesterday);
+  assert.equal((await of("days=1")).sessions, undefined, "today: nothing");
+  assert.equal((await of("days=2")).sessions, 3, "today and yesterday");
+  assert.equal((await of("days=1&ago=2")).sessions, undefined, "the day before");
+});
+
 test("a game's server tells it, and with a player it is also their account's", async () => {
   const p = (await s.post("/account/new")).body;
   assert.equal((await s.call("POST", "/api/service/play", { ev: "nova" })).status, 403, "only with the game's key");

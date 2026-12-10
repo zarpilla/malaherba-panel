@@ -132,13 +132,15 @@ export interface Summary {
   origins: Partial<Record<Origin, { sessions: number; minutes: number }>>;
 }
 
-const since = (days: number) => new Date(Date.now() - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+const dayAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+/** The first and the last day of `days` days that end `ago` days back (0 is today). */
+const range = (days: number, ago = 0) => [dayAgo(ago + days - 1), dayAgo(ago)];
 
-/** Of every game, the last `days` days (today is one). */
-export function summaries(days: number): Record<string, Summary> {
+/** Of every game, `days` days that end `ago` days back (today is one, and ago 0). */
+export function summaries(days: number, ago = 0): Record<string, Summary> {
   const out: Record<string, Summary> = {};
   const of = (game: string) => (out[game] ??= { sessions: 0, news: 0, carriedOn: 0, minutes: 0, perSession: null, acts: {}, missions: {}, phases: {}, endings: {}, daily: [], origins: {} });
-  const rows = db.prepare("SELECT day, game, origin, ev, v, n FROM counters WHERE day >= ? ORDER BY day").all(since(days)) as { day: string; game: string; origin: Origin; ev: Ev; v: string; n: number }[];
+  const rows = db.prepare("SELECT day, game, origin, ev, v, n FROM counters WHERE day >= ? AND day <= ? ORDER BY day").all(...range(days, ago)) as { day: string; game: string; origin: Origin; ev: Ev; v: string; n: number }[];
   const seconds: Record<string, number> = {};
   const daily = new Map<string, { day: string; sessions: number; seconds: number; origins: Partial<Record<Origin, number>> }>();
   const originSeconds = new Map<string, Partial<Record<Origin, number>>>();
@@ -194,9 +196,9 @@ export function timeOf(game: Game, playerId: string) {
 export const timeOfPlayer = (playerId: string) =>
   db.prepare("SELECT game, day, sessions, seconds FROM player_time WHERE player_id = ? ORDER BY game, day").all(playerId);
 
-/** How many accounts played a game in the last `days` days. */
-export const playersWhoPlayed = (game: Game, days: number) =>
-  (db.prepare("SELECT COUNT(DISTINCT player_id) AS n FROM player_time WHERE game = ? AND day >= ?").get(game.id, since(days)) as { n: number }).n;
+/** How many accounts played a game in `days` days that end `ago` days back. */
+export const playersWhoPlayed = (game: Game, days: number, ago = 0) =>
+  (db.prepare("SELECT COUNT(DISTINCT player_id) AS n FROM player_time WHERE game = ? AND day >= ? AND day <= ?").get(game.id, ...range(days, ago)) as { n: number }).n;
 
 // --- From the browser, at most so many a minute from an address -----------------------------------
 

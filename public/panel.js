@@ -6,9 +6,19 @@ const STATES = { demo: "Sense correu", email: "Amb correu", subscriber: "Subscri
 /** The games: the pages of each are at #<game>/<page>. */
 let games = [];
 let game = null;
-/** How many days back the figures of how much is played go. */
-let days = 30;
-const DAYS = { 7: "7 dies", 30: "30 dies", 90: "90 dies", 365: "un any" };
+/** Which days the figures of how much is played are of: an id of PERIODS. */
+let period = "30";
+/** Each choice: how many days, how many days back they end (0 is today), and how the panel says it. */
+const PERIODS = [
+  ["avui", 1, 0, "Avui", "avui"],
+  ["ahir", 1, 1, "Ahir", "ahir"],
+  ["7", 7, 0, "Últims 7 dies", "els últims 7 dies"],
+  ["30", 30, 0, "Últims 30 dies", "els últims 30 dies"],
+  ["90", 90, 0, "Últims 90 dies", "els últims 90 dies"],
+  ["365", 365, 0, "Últim any", "l'últim any"],
+].map(([id, days, ago, label, said]) => ({ id, days, ago, label, said }));
+const chosen = () => PERIODS.find((p) => p.id === period);
+const periodQuery = () => `days=${chosen().days}&ago=${chosen().ago}`;
 const el = (tag, props = {}, ...kids) => {
   const { class: cls, ...rest } = props;
   const e = Object.assign(document.createElement(tag), rest);
@@ -104,10 +114,10 @@ function bars(items, value, title, parts = null) {
   return el("div", { class: "bars" }, svg);
 }
 
-/** Which days: 7, 30... */
+/** Which days: today, yesterday, the last 7... */
 function daysPicker() {
-  const select = el("select", { id: "days", ariaLabel: "Dies" }, Object.entries(DAYS).map(([n, label]) => el("option", { value: n, selected: Number(n) === days }, `Últims ${label}`)));
-  select.addEventListener("change", () => ((days = Number(select.value)), void route()));
+  const select = el("select", { id: "days", ariaLabel: "Dies" }, PERIODS.map((p) => el("option", { value: p.id, selected: p.id === period }, p.label)));
+  select.addEventListener("change", () => ((period = select.value), void route()));
   return el("div", { class: "row" }, select);
 }
 
@@ -135,11 +145,12 @@ function funnel(p) {
 
 /** How much a game is played: sessions, time, each day, and how far they get. */
 function playedOf(g, p) {
-  if (!p || !p.sessions && !p.minutes) return [el("p", { class: "hint" }, `No s'hi ha jugat els últims ${DAYS[days]} (o el joc encara no ho envia).`)];
+  if (!p || !p.sessions && !p.minutes) return [el("p", { class: "hint" }, `No s'hi ha jugat ${chosen().said} (o el joc encara no ho envia).`)];
   // Every day of the range, also those with nothing.
   const all = [];
   const by = new Map(p.daily.map((d) => [d.day, d]));
-  for (let i = days - 1; i >= 0; i--) {
+  const { days, ago } = chosen();
+  for (let i = ago + days - 1; i >= ago; i--) {
     const day = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
     all.push(by.get(day) ?? { day, sessions: 0, minutes: 0, origins: {} });
   }
@@ -173,7 +184,7 @@ function playedOf(g, p) {
 
 /** All the games, and the accounts. */
 async function home() {
-  const o = await api(`/overview?days=${days}`);
+  const o = await api(`/overview?${periodQuery()}`);
   games = o.games;
   reportsNew = o.reports?.new ?? 0;
   nav();
@@ -182,7 +193,7 @@ async function home() {
     reportsNew > 0 && el("div", { class: "note" }, el("a", { href: "#safata" }, reportsNew === 1 ? "Hi ha 1 informe nou a la safata." : `Hi ha ${reportsNew} informes nous a la safata.`)),
     el("h2", {}, "Jocs"),
     daysPicker(),
-    el("div", { class: "cards" }, card(num(all.sessions), `sessions, els últims ${DAYS[days]}`), card(minutes(all.minutes), "jugat en total"), card(all.sessions ? minutes(Math.round((all.minutes / all.sessions) * 10) / 10) : "—", "per sessió")),
+    el("div", { class: "cards" }, card(num(all.sessions), `sessions, ${chosen().said}`), card(minutes(all.minutes), "jugat en total"), card(all.sessions ? minutes(Math.round((all.minutes / all.sessions) * 10) / 10) : "—", "per sessió")),
     table(["Joc", { num: "Sessions" }, { num: "Per sessió" }, { num: "En total" }, { num: "Jugadors" }, { num: "Subscriptors" }, { num: "Despesa d'avui" }, ""], games.map((g) => el("tr", {},
       el("td", {}, link(g, "resum", g.name), " ", g.accounts && !g.key && el("span", { class: "tag" }, "sense clau"), g.accounts && !g.counted && el("span", { class: "tag" }, "saldo no comptat")),
       el("td", { class: "num" }, num(g.played?.sessions ?? 0)), el("td", { class: "num" }, g.played?.perSession == null ? "—" : minutes(g.played.perSession)), el("td", { class: "num" }, minutes(g.played?.minutes ?? 0)),
@@ -196,7 +207,7 @@ async function home() {
 }
 
 async function overview() {
-  const o = await api(`/games/${game.id}?days=${days}`);
+  const o = await api(`/games/${game.id}?${periodQuery()}`);
   const played = [el("h2", {}, "Com s'hi juga"), daysPicker(), ...playedOf(o, o.played)];
   if (!o.accounts) return main.replaceChildren(el("h2", {}, game.name), el("p", { class: "hint" }, "Sense comptes: només es compta, de tothom alhora, quant s'hi juga i fins on arriben."), ...played.slice(1));
   const spend = [...o.spend].reverse();
@@ -459,7 +470,7 @@ function nav(page = "") {
 
 async function route() {
   try {
-    if (!games.length) games = (await api(`/overview?days=${days}`)).games;
+    if (!games.length) games = (await api(`/overview?${periodQuery()}`)).games;
     const [key, page = "resum", id] = location.hash.slice(1).split("/");
     game = key === "safata" ? null : (games.find((x) => x.id === key) ?? null);
     document.documentElement.style.setProperty("--accent", game?.color ?? "var(--sap)");
