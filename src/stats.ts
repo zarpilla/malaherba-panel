@@ -51,7 +51,7 @@ onMerge.push((from, to) => {
 
 /** A session cannot add more than this at once (forgotten tabs, odd clocks). */
 export const MOST_SECONDS = 4 * 3600;
-export type Ev = "nova" | "continua" | "acte" | "final" | "missio" | "fase" | "temps";
+export type Ev = "nova" | "continua" | "acte" | "final" | "missio" | "fase" | "valora" | "desvalora" | "temps";
 /** Where a game is played from: the studio's web, itch.io, the desktop version, or anywhere else. '' is not known. */
 export const ORIGINS = ["web", "itch", "escriptori", "altres"] as const;
 export type Origin = (typeof ORIGINS)[number] | "";
@@ -79,6 +79,11 @@ export function valid(body: unknown, game: Game): [string, number] | null {
     // A phase of a mission is reached: "<mission>:<n>", 0 when it starts. To see where players give up.
     case "fase":
       return game.progress === "missions" && /^[a-z0-9_-]{1,40}:\d{1,2}$/.test(v) ? [v, 1] : null;
+    // A player gives a mission done 1 to 5 stars: "<mission>:<stars>". When they change it, the game takes the old one
+    // back first ("desvalora", the same value), so that each player counts once.
+    case "valora":
+    case "desvalora":
+      return game.progress === "missions" && /^[a-z0-9_-]{1,40}:[1-5]$/.test(v) ? [v, ev === "valora" ? 1 : -1] : null;
     case "temps": {
       const s = Number(v);
       return Number.isInteger(s) && s > 0 ? ["", Math.min(s, MOST_SECONDS)] : null;
@@ -97,7 +102,8 @@ const addPlayer = db.prepare(
 
 /** Counts an event of everyone's; with `player` (from a game's server), also the account's time. */
 export function count(game: Game, ev: Ev, v: string, n: number, player: string | null = null, origin: Origin = "", day = today()) {
-  add.run(day, game.id, origin, ev, v, n);
+  // (a rating taken back is the rating's row, a count less)
+  add.run(day, game.id, origin, ev === "desvalora" ? "valora" : ev, v, n);
   if (player && (SESSION.includes(ev) || ev === "temps") && db.prepare("SELECT 1 FROM players WHERE id = ?").get(player))
     addPlayer.run(game.id, player, day, SESSION.includes(ev) ? 1 : 0, ev === "temps" ? n : 0);
 }
@@ -126,6 +132,8 @@ export interface Summary {
   /** How many reached each phase of each mission: {mission: {phase: n}}, phase 0 is starting it. */
   phases: Record<string, Record<string, number>>;
   endings: Record<string, number>;
+  /** How many gave each mission so many stars: {mission: {stars: n}}. */
+  ratings: Record<string, Record<string, number>>;
   /** Each day with anything: sessions and minutes, and the sessions of each origin. */
   daily: { day: string; sessions: number; minutes: number; origins: Partial<Record<Origin, number>> }[];
   /** Where it is played from: sessions and minutes of each origin ('' is not known). */
@@ -139,7 +147,7 @@ const range = (days: number, ago = 0) => [dayAgo(ago + days - 1), dayAgo(ago)];
 /** Of every game, `days` days that end `ago` days back (today is one, and ago 0). */
 export function summaries(days: number, ago = 0): Record<string, Summary> {
   const out: Record<string, Summary> = {};
-  const of = (game: string) => (out[game] ??= { sessions: 0, news: 0, carriedOn: 0, minutes: 0, perSession: null, acts: {}, missions: {}, phases: {}, endings: {}, daily: [], origins: {} });
+  const of = (game: string) => (out[game] ??= { sessions: 0, news: 0, carriedOn: 0, minutes: 0, perSession: null, acts: {}, missions: {}, phases: {}, endings: {}, ratings: {}, daily: [], origins: {} });
   const rows = db.prepare("SELECT day, game, origin, ev, v, n FROM counters WHERE day >= ? AND day <= ? ORDER BY day").all(...range(days, ago)) as { day: string; game: string; origin: Origin; ev: Ev; v: string; n: number }[];
   const seconds: Record<string, number> = {};
   const daily = new Map<string, { day: string; sessions: number; seconds: number; origins: Partial<Record<Origin, number>> }>();
@@ -169,8 +177,15 @@ export function summaries(days: number, ago = 0): Record<string, Summary> {
       const ph = (s.phases[m] ??= {});
       ph[k] = (ph[k] ?? 0) + r.n;
     }
+    else if (r.ev === "valora") {
+      const [m, k] = r.v.split(":");
+      const st = (s.ratings[m] ??= {});
+      st[k] = (st[k] ?? 0) + r.n;
+    }
     else if (r.ev === "final") s.endings[r.v] = (s.endings[r.v] ?? 0) + r.n;
   }
+  // (a rating taken back in this range, given before it: not below none)
+  for (const s of Object.values(out)) for (const st of Object.values(s.ratings)) for (const k of Object.keys(st)) st[k] = Math.max(0, st[k]);
   for (const [key, d] of daily) of(key.split(" ")[0]).daily.push({ day: d.day, sessions: d.sessions, minutes: Math.round(d.seconds / 60), origins: d.origins });
   for (const [game, os] of originSeconds) for (const [origin, n] of Object.entries(os)) of(game).origins[origin as Origin]!.minutes = Math.round(n / 60);
   for (const [game, s] of Object.entries(out)) {

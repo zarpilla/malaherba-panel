@@ -54,6 +54,9 @@ VERBA's client of all this is `../verba/game/server/src/panel.ts`.
 | `acte` | `2`, `3`… | an adventure's mission `acteN` starts (`progress: "acts"`) |
 | `missio` | its id | a mission is done (`progress: "missions"`) |
 | `final` | its id | an ending |
+| `fase` | `<mission>:<n>` | a phase of a mission is reached (0: it starts) |
+| `valora` | `<mission>:<1-5>` | a player gives a mission done so many stars (Vesper, in the Diari) |
+| `desvalora` | `<mission>:<1-5>` | they change it: the old one is taken back, so that each counts once |
 | `temps` | seconds | the tab is hidden or closed: the time it was in sight and someone played (4 hours at most) |
 
 A new game, also with no accounts: one more entry in `src/games.ts`.

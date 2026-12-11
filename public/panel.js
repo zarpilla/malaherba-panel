@@ -143,6 +143,25 @@ function funnel(p) {
   ];
 }
 
+/** What players think of each mission (Vesper): how many rated it, the average and how many gave each number of stars. */
+function ratings(p) {
+  const list = Object.entries(p.ratings ?? {})
+    .map(([m, st]) => {
+      const n = Object.values(st).reduce((a, b) => a + b, 0);
+      const sum = Object.entries(st).reduce((a, [k, v]) => a + Number(k) * v, 0);
+      return { m, st, n, avg: n ? sum / n : 0 };
+    })
+    .filter((x) => x.n)
+    .sort((a, b) => b.avg - a.avg || b.n - a.n);
+  if (!list.length) return [];
+  return [
+    el("h3", {}, "Què en pensen: les estrelles de cada missió"),
+    table(["", { num: "Valoracions" }, { num: "Mitjana" }, "De 1 a 5 ★"], list.map(({ m, st, n, avg }) =>
+      el("tr", {}, el("td", {}, m), el("td", { class: "num" }, num(n)), el("td", { class: "num" }, `${num(avg, 1)} ★`), el("td", {}, [1, 2, 3, 4, 5].map((k) => `${k}★ ${num(st[k] ?? 0)}`).join(" · "))))),
+    el("p", { class: "hint" }, "Les dona qui ha fet la missió, al Diari. Si algú la canvia, compta la nova; cada jugador, una vegada. Del període triat: les que es van donar aquests dies."),
+  ];
+}
+
 /** How much a game is played: sessions, time, each day, and how far they get. */
 function playedOf(g, p) {
   if (!p || !p.sessions && !p.minutes) return [el("p", { class: "hint" }, `No s'hi ha jugat ${chosen().said} (o el joc encara no ho envia).`)];
@@ -178,6 +197,7 @@ function playedOf(g, p) {
     ...reached("Fins on arriben: actes", Object.fromEntries(Object.entries(p.acts).map(([k, n]) => [`Acte ${k}`, n])), ([a], [b]) => a.localeCompare(b, "ca", { numeric: true })),
     ...reached("Missions fetes", p.missions, ([, a], [, b]) => b - a),
     ...funnel(p),
+    ...ratings(p),
     ...reached("Finals", p.endings, ([, a], [, b]) => b - a),
   ];
 }
