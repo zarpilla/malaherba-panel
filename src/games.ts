@@ -64,6 +64,8 @@ export interface Game {
   color: string;
   /** It has players with an account (a server of its own that asks the panel); without, only what is counted of everyone. */
   accounts: boolean;
+  /** With no server of its own, its saved games can be kept here, with an email (saves.ts). */
+  saves?: boolean;
   /** How far the players get: the acts of an adventure (`acte2`...), or the missions done. */
   progress: "acts" | "missions" | null;
   kinds: Kind[];
@@ -145,8 +147,8 @@ export const GAMES: Game[] = [
       { key: "dictationServer", label: "Dictat de tothom i dia", unit: "segons", builtIn: 7200, max: 10_000_000, integer: true, perPlayer: false },
     ],
   },
-  // Vesper will have accounts when it has AI (and a server of its own); until then, like the adventures.
-  counted("vesper", "Vesper", "#7ef0d0", "missions"),
+  // Vesper has no server: whoever wants it keeps their saved game here, straight from the browser (saves.ts).
+  { ...counted("vesper", "Vesper", "#7ef0d0", "missions"), saves: true },
   // The point-and-click adventures: anonymous, with no accounts.
   counted("suma-zero", "Suma Zero", "#5fd4c4", "acts"),
   counted("aigua-verne", "Aigua Verne", "#e8a94e", "acts"),

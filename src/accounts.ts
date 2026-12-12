@@ -274,6 +274,15 @@ export function confirmEmail(player: Player, email: string, session?: string): {
   });
 }
 
+/** Whoever has an address (its code has been typed): the account of that email, or a new one with it. (`mailboxTaken` goes first.) */
+export function playerWithEmail(email: string): Player {
+  const theirs = playerOfEmail(email);
+  if (theirs) return db.prepare("SELECT id, name FROM players WHERE id = ?").get(theirs) as unknown as Player;
+  const { player, token } = anonymousPlayer();
+  closeSession(token); // (whoever calls opens one of its own)
+  return confirmEmail(player, email).player;
+}
+
 /** What goes from a player with no email to the account they sign in as (the time played), before the first is forgotten. */
 export const onMerge: ((from: string, to: string) => void)[] = [];
 

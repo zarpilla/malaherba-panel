@@ -2,7 +2,8 @@
 
 The accounts of the studio's games, how much each game is played, and the owner's panel to look after them. One player is
 the same in every game; what they have of each game's AI, their subscriptions, the money spent and the settings are of each
-game. The adventures and Vesper have no accounts (yet): of them only how much they are played is counted, of everyone.
+game. Vesper keeps its players' saved games here, for whoever wants an account. The adventures have no accounts: of them
+only how much they are played is counted, of everyone.
 And what players report from inside the games waits here, in the owner's inbox.
 
 Node 24. `cp .env.example .env`, fill it in, `npm install`, `npm start`: the panel is at http://localhost:8790.
@@ -15,7 +16,8 @@ browser ── game's page ── game's server ──(X-Game-Key)── panel �
 owner   ───────────────── panel page ────(password)───── panel
 ```
 
-- The browser never calls the panel: the game's server passes on what is the account's (`/api/account/*`), with its key and
+- The browser never calls the panel, but for three things open to the world (`/api/e`, `/api/report` and `/api/save/`, below):
+  the game's server passes on what is the account's (`/api/account/*`), with its key and
   the player's address (`X-Client-IP`), and asks for itself (`/api/service/*`).
 - Nobody but the games' servers and the owner needs to reach it. It listens on 127.0.0.1 unless `HOST` says otherwise; on
   the internet, behind HTTPS and with `PANEL_HTTPS=1`.
@@ -61,7 +63,7 @@ VERBA's client of all this is `../verba/game/server/src/panel.ts`.
 
 A new game, also with no accounts: one more entry in `src/games.ts`.
 
-`/api/e` is one of the two routes the world reaches (the other is `/api/report`, below): nginx sends those here and nothing else; at most 60 a minute from an
+`/api/e` is one of the three routes the world reaches (the others are `/api/report` and `/api/save/`, below): nginx sends those here and nothing else; at most 60 a minute from an
 address (only in memory, a minute). In `/etc/nginx/sites-available/malaherbasoft.cat`, with no access log:
 
 ```nginx
@@ -106,6 +108,35 @@ location = /api/report {
     proxy_pass http://127.0.0.1:8790;
     proxy_set_header X-Real-IP $remote_addr;
     client_max_body_size 2m;
+}
+```
+
+## Saved games
+
+`src/saves.ts`. A game with no server of its own (`saves: true` in `src/games.ts`: Vesper) keeps the saved game of whoever
+gives an email, straight from the browser (`https://malaherbasoft.cat/api/save/vesper/...`, from the site or itch.io):
+
+| | |
+|---|---|
+| `POST /email` `{email, lang}` | sends a code; answers `{attempt}`, that goes with it |
+| `POST /enter` `{email, attempt, code}` | `{token}`; with no account yet, it is made now |
+| `GET /` | `{email, save: {rev, format, savedAt, data} \| null}` |
+| `PUT /` `{base, format, data}` | keeps it over the rev `base` (0: none); 409 if there is another by now, and nothing is written |
+| `DELETE /`, `GET /export`, `POST /leave` | the saved game, what there is of it, signing out |
+| `POST /delete/code`, `POST /delete` `{code}` | the whole account, in every game |
+
+It is the same account as VERBA's, with the same email, but **the token is another one** and only good for this: itch.io serves
+every game from one origin, so any of them can read it. `format` goes up when an older build could not carry a saved game on.
+At most 200 kB each and 60 calls a minute from an address (in memory); codes have the limits of the accounts.
+
+In nginx, next to the others (a prefix, with its slash):
+
+```nginx
+location /api/save/ {
+    access_log off;
+    proxy_pass http://127.0.0.1:8790;
+    proxy_set_header X-Real-IP $remote_addr;
+    client_max_body_size 300k;
 }
 ```
 
