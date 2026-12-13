@@ -45,7 +45,8 @@ VERBA's client of all this is `../verba/game/server/src/panel.ts`.
   are only left on itch.io, so it is `itch`. A game's server may say it too; if it does not, there is none.
   The games with no server of their own send it from the browser to `POST /api/e` (`https://malaherbasoft.cat/api/e`, from
   the site, itch.io or the desktop), with `jocs-benne/adapters/benne/runtime/estadistiques.ts` and Vesper's `vol/src/estadistiques.ts`;
-  VERBA, through its server (`POST /api/service/play`). No browser that asks not to be tracked (GPC, DNT) sends anything.
+  VERBA, through its server (`POST /api/service/play`). From a browser that asks not to be
+  tracked (GPC, DNT) only `nova` and `continua` come (since 2026-12-13; nothing before), and nothing from VERBA.
 - **Of each account** (`player_time`): sessions and seconds a day, only from a game's server that knows who plays. It is in
   the player's export and is forgotten with the account; when a player with no email signs in as an account, it goes with them.
 
