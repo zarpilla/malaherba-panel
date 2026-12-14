@@ -58,6 +58,7 @@ const described = (g: Game) => ({
   color: g.color,
   accounts: g.accounts,
   progress: g.progress,
+  rooms: !!g.rooms,
   kinds: g.kinds,
   limits: g.limits,
   plans: PLANS,

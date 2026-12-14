@@ -68,6 +68,8 @@ export interface Game {
   saves?: boolean;
   /** How far the players get: the acts of an adventure (`acte2`...), or the missions done. */
   progress: "acts" | "missions" | null;
+  /** Its missions are rooms, one after the other: the panel says so, in their order, and phase 1 is asking for a hint. */
+  rooms?: boolean;
   kinds: Kind[];
   /** What can be bought once, besides the subscription. */
   packs?: Pack[];
@@ -149,6 +151,8 @@ export const GAMES: Game[] = [
   },
   // Vesper has no server: whoever wants it keeps their saved game here, straight from the browser (saves.ts).
   { ...counted("vesper", "Vesper", "#7ef0d0", "missions"), saves: true },
+  // A puzzle a room. What is done and the phases are of a room ("1-02-el-moll"): 0, they go in; 1, they ask for a hint.
+  { ...counted("resclosa-90", "Resclosa 90", "#e4cf9f", "missions"), rooms: true },
   // The point-and-click adventures: anonymous, with no accounts.
   counted("suma-zero", "Suma Zero", "#5fd4c4", "acts"),
   counted("aigua-verne", "Aigua Verne", "#e8a94e", "acts"),

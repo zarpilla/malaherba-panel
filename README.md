@@ -44,7 +44,7 @@ VERBA's client of all this is `../verba/game/server/src/panel.ts`.
   What was counted before 2026-12-09 has none; from then, a browser that says nothing is a build from before, and those
   are only left on itch.io, so it is `itch`. A game's server may say it too; if it does not, there is none.
   The games with no server of their own send it from the browser to `POST /api/e` (`https://malaherbasoft.cat/api/e`, from
-  the site, itch.io or the desktop), with `jocs-benne/adapters/benne/runtime/estadistiques.ts` and Vesper's `vol/src/estadistiques.ts`;
+  the site, itch.io or the desktop), with `jocs-benne/adapters/benne/runtime/estadistiques.ts` Vesper's `vol/src/estadistiques.ts` and Resclosa 90's `src/estadistiques.ts`;
   VERBA, through its server (`POST /api/service/play`). From a browser that asks not to be
   tracked (GPC, DNT) only `nova` and `continua` come (since 2026-12-13; nothing before), and nothing from VERBA.
 - **Of each account** (`player_time`, and `player_origin`: sessions from each origin, and the last day): sessions and seconds a day, only from a game's server that knows who plays. It is in
@@ -57,7 +57,7 @@ VERBA's client of all this is `../verba/game/server/src/panel.ts`.
 | `acte` | `2`, `3`… | an adventure's mission `acteN` starts (`progress: "acts"`) |
 | `missio` | its id | a mission is done (`progress: "missions"`) |
 | `final` | its id | an ending |
-| `fase` | `<mission>:<n>` | a phase of a mission is reached (0: it starts) |
+| `fase` | `<mission>:<n>` | a phase of a mission is reached (0: it starts). In Resclosa 90 the missions are rooms (`rooms: true`): 0, they go in; 1, they ask for a hint |
 | `valora` | `<mission>:<1-5>` | a player gives a mission done so many stars (Vesper, in the Diari) |
 | `desvalora` | `<mission>:<1-5>` | they change it: the old one is taken back, so that each counts once |
 | `temps` | seconds | the tab is hidden or closed: the time it was in sight and someone played (4 hours at most) |

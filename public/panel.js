@@ -144,6 +144,21 @@ function funnel(p) {
   ];
 }
 
+/** Where players get stuck (Resclosa 90), room by room: how many go in, ask for a hint and get out. */
+function roomsOf(p) {
+  const ids = [...new Set([...Object.keys(p.phases ?? {}), ...Object.keys(p.missions)])].sort((a, b) => a.localeCompare(b, "ca", { numeric: true }));
+  if (!ids.length) return [];
+  const of = (n, all) => `${num(n)}${all ? ` (${num((n / all) * 100)} %)` : ""}`;
+  return [
+    el("h3", {}, "On s'encalla la gent: sala per sala"),
+    table(["", { num: "Hi entren" }, { num: "Demanen una pista" }, { num: "Se'n surten" }], ids.map((id) => {
+      const into = p.phases?.[id]?.[0] ?? 0;
+      return el("tr", {}, el("td", {}, id), el("td", { class: "num" }, num(into)), el("td", { class: "num" }, of(p.phases?.[id]?.[1] ?? 0, into)), el("td", { class: "num" }, of(p.missions[id] ?? 0, into)));
+    })),
+    el("p", { class: "hint" }, "Només compten les sales que encara no s'han fet. Entrar-hi i demanar una pista compten una vegada per pàgina: qui hi torna un altre dia, hi torna a entrar."),
+  ];
+}
+
 /** What players think of each mission (Vesper): how many rated it, the average and how many gave each number of stars. */
 function ratings(p) {
   const list = Object.entries(p.ratings ?? {})
@@ -196,8 +211,7 @@ function playedOf(g, p) {
     })),
     p.origins?.[""] && el("p", { class: "hint" }, "Sense origen: el que es va comptar abans del 9 de desembre de 2026. Des de llavors, el que arriba sense dir d'on ve són els jocs pujats a itch.io abans d'aquell dia."),
     ...reached("Fins on arriben: actes", Object.fromEntries(Object.entries(p.acts).map(([k, n]) => [`Acte ${k}`, n])), ([a], [b]) => a.localeCompare(b, "ca", { numeric: true })),
-    ...reached("Missions fetes", p.missions, ([, a], [, b]) => b - a),
-    ...funnel(p),
+    ...(g.rooms ? roomsOf(p) : [...reached("Missions fetes", p.missions, ([, a], [, b]) => b - a), ...funnel(p)]),
     ...ratings(p),
     ...reached("Finals", p.endings, ([, a], [, b]) => b - a),
   ];
