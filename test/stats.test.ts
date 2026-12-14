@@ -98,6 +98,15 @@ test("a game's server tells it, and with a player it is also their account's", a
   assert.deepEqual((await admin(`/games/verba/players/${p.id}`)).body.played, { sessions: 1, minutes: 5, days: 1, last: new Date().toISOString().slice(0, 10) });
   assert.equal((await s.get("/account/export", p.token)).body.played[0].seconds, 300, "they can read it");
 
+  // Where they play from: sessions of each place (the time alone is none), and the last day.
+  const day = new Date().toISOString().slice(0, 10);
+  const origins = async (id: string) => (await admin(`/games/verba/players/${id}`)).body.origins;
+  assert.deepEqual(await origins(p.id), [], "its server did not say");
+  for (const [ev, o] of [["nova", "itch"], ["continua", "web"], ["continua", "itch"], ["temps", "local"]]) await s.post("/service/play", { ev, o, player: p.id, ...(ev === "temps" ? { v: "1" } : {}) });
+  assert.deepEqual(await origins(p.id), [{ origin: "itch", sessions: 2, last: day }, { origin: "web", sessions: 1, last: day }]);
+  assert.equal((await admin("/games/verba/players")).body.players.find((x: { id: string }) => x.id === p.id).origins[0].origin, "itch");
+  assert.equal((await s.get("/account/export", p.token)).body.playedFrom.length, 2);
+
   // With an email of an account that already had one: the time goes with them.
   const account = (await s.post("/account/new")).body;
   await s.post("/account/email", { email: "t@example.com" }, account.token);
@@ -107,11 +116,13 @@ test("a game's server tells it, and with a player it is also their account's", a
   assert.equal((await s.post("/account/email/confirm", { email: "t@example.com", code: codeTo("t@example.com") }, p.token)).body.merged, true);
   assert.deepEqual((await admin(`/games/verba/players/${account.id}`)).body.played.minutes, 6);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM player_time WHERE player_id = ?").get(p.id)!.n, 0);
+  assert.equal((await origins(account.id))[0].sessions, 2, "and where from");
 
   // Deleted: forgotten; what is of everyone stays.
   const { deleteAccount } = await import("../src/accounts.ts");
   deleteAccount(account.id);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM player_time").get()!.n, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM player_origin").get()!.n, 0);
   assert.equal((await admin("/games/verba")).body.played.minutes, 6);
 });
 

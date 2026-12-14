@@ -122,8 +122,9 @@ function daysPicker() {
 }
 
 /** Where a game is played from, as the panel says it: in this order. '' is what was counted before 2026-12-09. */
-const ORIGINS = { web: "Web", itch: "itch.io", escriptori: "Escriptori", altres: "Altres", "": "Sense origen" };
+const ORIGINS = { web: "Web", itch: "itch.io", escriptori: "Escriptori", local: "Localhost", altres: "Altres", "": "Sense origen" };
 const originClass = (o) => `o-${o || "cap"}`;
+const originTag = (o) => el("span", { class: "legend" }, el("span", {}, el("i", { class: originClass(o) }), ORIGINS[o] ?? o));
 
 const minutes = (n) => (n >= 120 ? `${num(n / 60, 1)} h` : `${num(n)} min`);
 
@@ -328,6 +329,7 @@ async function players(page = 0) {
       el("td", {}, link(game, `jugador/${p.id}`, p.name)),
       el("td", {}, p.email ?? "—"),
       el("td", {}, p.subscriber ? el("span", { class: "tag ok" }, "subscriptor") : el("span", { class: "tag" }, p.email ? "amb correu" : "sense correu")),
+      el("td", {}, p.origins.length ? p.origins.map((o) => originTag(o.origin)) : "—"),
       el("td", { class: "num" }, usd(p.usd)), el("td", {}, date(p.createdAt)), el("td", {}, date(p.usedOn)));
     tr.addEventListener("click", () => (location.hash = `${game.id}/jugador/${p.id}`));
     return tr;
@@ -338,8 +340,8 @@ async function players(page = 0) {
     return b;
   };
   main.replaceChildren(
-    el("h2", {}, "Jugadors"), el("p", { class: "hint" }, `Els comptes són de tots els jocs; el tipus i el cost, de ${game.name}.`), form,
-    rows.length ? table(["Nom", "Correu", "Tipus", { num: "Cost" }, "Des de", "Últim dia"], rows) : el("p", { class: "hint" }, "Cap jugador."),
+    el("h2", {}, "Jugadors"), el("p", { class: "hint" }, `Els comptes són de tots els jocs; el tipus, l'origen i el cost, de ${game.name}.`), form,
+    rows.length ? table(["Nom", "Correu", "Tipus", "Origen", { num: "Cost" }, "Des de", "Últim dia"], rows) : el("p", { class: "hint" }, "Cap jugador."),
     d.total > d.pageSize && el("div", { class: "row" }, go("Anteriors", page - 1, page > 0), go("Següents", page + 1, (page + 1) * d.pageSize < d.total)),
   );
   q.focus();
@@ -372,6 +374,9 @@ async function player(id) {
     games.filter((g) => g.accounts).length > 1 && el("p", { class: "hint" }, "A altres jocs: ", games.filter((g) => g.accounts && g.id !== game.id).map((g) => [link(g, `jugador/${id}`, g.name), " "])),
     el("div", { class: "cards" }, p.game.kinds.map((k) => card(num(p.left[k.id], 2), `${k.label.toLowerCase()} que li queden`)), card(usd(p.usd), "ens ha costat"),
       card(num(p.played.sessions), "sessions"), card(minutes(p.played.minutes), `jugat${p.played.days ? `, ${num(p.played.days)} dies` : ""}`), card(date(p.played.last), "últim dia que hi ha jugat")),
+    el("h3", {}, "D'on hi juga"),
+    p.origins.length ? table(["", { num: "Sessions" }, "Últim dia"], p.origins.map((o) => el("tr", {}, el("td", {}, originTag(o.origin)), el("td", { class: "num" }, num(o.sessions)), el("td", {}, date(o.last)))))
+      : el("p", { class: "hint" }, "No se sap: no hi ha jugat, el navegador demana que no se'l segueixi, o va ser abans que es guardés."),
     el("h3", {}, "Donar-li'n més"), el("div", { class: "row" }, n, kind, give),
     el("h3", {}, `Subscripció a ${game.name}`),
     p.entitlements.length ? table(["Origen", "Des de", "Fins a", ""], p.entitlements.map((e) => {

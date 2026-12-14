@@ -7,7 +7,8 @@ import { GAMES, type Game } from "./games.ts";
 //   address, id or time of day (it was malaherbasoft/api until 2026-12). The games with no server of their own send it from
 //   the browser (/api/e), the others through their server (/api/service/play).
 // - `player_time`: of each account, a day at a time, only from a game's server that knows who plays. It goes with the
-//   account: it is in what a player can read of theirs, and it is forgotten with them.
+//   account: it is in what a player can read of theirs, and it is forgotten with them. `player_origin`, the same, with
+//   where they play from: how many sessions of each origin, and the last day.
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS counters (
@@ -28,6 +29,15 @@ db.exec(`
     PRIMARY KEY (game, player_id, day)
   ) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS player_time_of ON player_time (player_id);
+  CREATE TABLE IF NOT EXISTS player_origin (
+    game TEXT NOT NULL,
+    player_id TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    sessions INTEGER NOT NULL,
+    last TEXT NOT NULL,
+    PRIMARY KEY (game, player_id, origin)
+  ) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS player_origin_of ON player_origin (player_id);
 `);
 // Counted before there was an origin (until 2026-12-09): it stays, with none ('').
 if (!(db.prepare("PRAGMA table_info(counters)").all() as { name: string }[]).some((c) => c.name === "origin")) {
@@ -40,20 +50,26 @@ if (!(db.prepare("PRAGMA table_info(counters)").all() as { name: string }[]).som
     `);
   });
 }
-onForget.push((playerId) => db.prepare("DELETE FROM player_time WHERE player_id = ?").run(playerId));
+onForget.push((playerId) => {
+  for (const table of ["player_time", "player_origin"]) db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(playerId);
+});
 // A player with no email who signs in as their account: the time they played is the account's.
 onMerge.push((from, to) => {
   db.prepare(
     `INSERT INTO player_time (game, player_id, day, sessions, seconds) SELECT game, ?, day, sessions, seconds FROM player_time WHERE player_id = ? AND true
      ON CONFLICT (game, player_id, day) DO UPDATE SET sessions = sessions + excluded.sessions, seconds = seconds + excluded.seconds`,
   ).run(to, from);
+  db.prepare(
+    `INSERT INTO player_origin (game, player_id, origin, sessions, last) SELECT game, ?, origin, sessions, last FROM player_origin WHERE player_id = ? AND true
+     ON CONFLICT (game, player_id, origin) DO UPDATE SET sessions = sessions + excluded.sessions, last = MAX(last, excluded.last)`,
+  ).run(to, from);
 });
 
 /** A session cannot add more than this at once (forgotten tabs, odd clocks). */
 export const MOST_SECONDS = 4 * 3600;
 export type Ev = "nova" | "continua" | "acte" | "final" | "missio" | "fase" | "valora" | "desvalora" | "temps";
-/** Where a game is played from: the studio's web, itch.io, the desktop version, or anywhere else. '' is not known. */
-export const ORIGINS = ["web", "itch", "escriptori", "altres"] as const;
+/** Where a game is played from: the studio's web, itch.io, the desktop version, localhost, or anywhere else. '' is not known. */
+export const ORIGINS = ["web", "itch", "escriptori", "local", "altres"] as const;
 export type Origin = (typeof ORIGINS)[number] | "";
 /** What a game says of where it is played from: one of ORIGINS, anything else is "altres", and nothing is `none`. */
 export const originOf = (o: unknown, none: Origin): Origin => (o == null ? none : (ORIGINS as readonly unknown[]).includes(o) ? (o as Origin) : "altres");
@@ -100,12 +116,19 @@ const addPlayer = db.prepare(
    ON CONFLICT (game, player_id, day) DO UPDATE SET sessions = sessions + excluded.sessions, seconds = seconds + excluded.seconds`,
 );
 
-/** Counts an event of everyone's; with `player` (from a game's server), also the account's time. */
+const addOrigin = db.prepare(
+  `INSERT INTO player_origin (game, player_id, origin, sessions, last) VALUES (?, ?, ?, 1, ?)
+   ON CONFLICT (game, player_id, origin) DO UPDATE SET sessions = sessions + 1, last = MAX(last, excluded.last)`,
+);
+
+/** Counts an event of everyone's; with `player` (from a game's server), also the account's time and where they play from. */
 export function count(game: Game, ev: Ev, v: string, n: number, player: string | null = null, origin: Origin = "", day = today()) {
   // (a rating taken back is the rating's row, a count less)
   add.run(day, game.id, origin, ev === "desvalora" ? "valora" : ev, v, n);
-  if (player && (SESSION.includes(ev) || ev === "temps") && db.prepare("SELECT 1 FROM players WHERE id = ?").get(player))
+  if (player && (SESSION.includes(ev) || ev === "temps") && db.prepare("SELECT 1 FROM players WHERE id = ?").get(player)) {
     addPlayer.run(game.id, player, day, SESSION.includes(ev) ? 1 : 0, ev === "temps" ? n : 0);
+    if (origin && SESSION.includes(ev)) addOrigin.run(game.id, player, origin, day);
+  }
 }
 
 /** The body of /api/e: {"joc": "ferro-9", "ev": "acte", "v": "2", "o": "web"}. False when it is not good. */
@@ -206,6 +229,11 @@ export function timeOf(game: Game, playerId: string) {
   };
   return { sessions: r.sessions, minutes: Math.round(r.seconds / 60), days: r.days, last: r.last };
 }
+
+/** Where a player plays a game from, most first: sessions and the last day. Empty when it is not known. */
+export const originsOf = (game: Game, playerId: string) =>
+  db.prepare("SELECT origin, sessions, last FROM player_origin WHERE game = ? AND player_id = ? ORDER BY sessions DESC, last DESC").all(game.id, playerId) as { origin: Origin; sessions: number; last: string }[];
+export const originsOfPlayer = (playerId: string) => db.prepare("SELECT game, origin, sessions, last FROM player_origin WHERE player_id = ? ORDER BY game, origin").all(playerId);
 
 /** Of everything a player can read of theirs. */
 export const timeOfPlayer = (playerId: string) =>

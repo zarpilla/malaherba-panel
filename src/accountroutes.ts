@@ -10,7 +10,7 @@ import { backUrl, billingOf, checked, checkout, closePages, portal, refresh, sel
 import { mailEnabled, sendCode } from "./mailer.ts";
 import { savesOf } from "./saves.ts";
 import { setting } from "./settings.ts";
-import { timeOfPlayer } from "./stats.ts";
+import { originsOfPlayer, timeOfPlayer } from "./stats.ts";
 
 // A player's account. The browser never comes here: its game's server passes it on, with its own key.
 
@@ -113,7 +113,7 @@ accountRoutes.post("/news", fromPlayer((player, g, req, res) => {
 }));
 
 /** Everything kept here about the player. (The game adds its own.) */
-accountRoutes.get("/export", fromPlayer((player, _g, _req, res) => res.json({ ...everythingOf(player.id), ...grantsOf(player.id), played: timeOfPlayer(player.id), saves: savesOf(player.id) })));
+accountRoutes.get("/export", fromPlayer((player, _g, _req, res) => res.json({ ...everythingOf(player.id), ...grantsOf(player.id), played: timeOfPlayer(player.id), playedFrom: originsOfPlayer(player.id), saves: savesOf(player.id) })));
 
 /** The code that deletes the account, to the email it has. */
 accountRoutes.post("/delete/code", fromPlayer((player, g, req, res) => {

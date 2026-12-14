@@ -9,7 +9,7 @@ import { mailEnabled } from "./mailer.ts";
 import { ownSettings, setSetting, setting, valid } from "./settings.ts";
 import { spendDays, spentBy, spentToday } from "./spend.ts";
 import { counts, reportRoutes } from "./reports.ts";
-import { playersWhoPlayed, summaries, timeOf } from "./stats.ts";
+import { originsOf, playersWhoPlayed, summaries, timeOf } from "./stats.ts";
 
 // The owner's pages: the players and, of each game, what they have left and have used, the money spent, and the settings,
 // everyone's and a player's own. Only with the owner's session (app.ts). What is changed here is written down.
@@ -153,7 +153,7 @@ adminRoutes.get("/games/:game/players", inGame((g, req, res) => {
     )
     .all(g.id, like, like, q, PAGE, page * PAGE) as { id: string }[];
   const { isSubscriber } = allowancesOf(g);
-  res.json({ total: count(`SELECT COUNT(*) AS n ${from}`, like, like, q), page, pageSize: PAGE, players: rows.map((r) => ({ ...r, subscriber: isSubscriber(r.id) })) });
+  res.json({ total: count(`SELECT COUNT(*) AS n ${from}`, like, like, q), page, pageSize: PAGE, players: rows.map((r) => ({ ...r, subscriber: isSubscriber(r.id), origins: originsOf(g, r.id) })) });
 }));
 
 type Row = { id: string; name: string; createdAt: string };
@@ -170,6 +170,7 @@ async function details(g: Game, p: Row) {
     left,
     usd: spentBy(g, p.id),
     played: timeOf(g, p.id),
+    origins: originsOf(g, p.id),
     subscription: subscriptionOf(g, p.id) ?? null,
     test: testMode(),
     game: { ...described(g), settings: described(g).settings.filter((s) => s.perPlayer).map((s) => ({ ...s, fallback: setting(g, s.key) })), own: ownSettings(g, p.id) },
