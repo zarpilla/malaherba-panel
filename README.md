@@ -129,6 +129,10 @@ gives an email, straight from the browser (`https://malaherbasoft.cat/api/save/v
 It is the same account as VERBA's, with the same email, but **the token is another one** and only good for this: itch.io serves
 every game from one origin, so any of them can read it. `format` goes up when an older build could not carry a saved game on.
 At most 200 kB each and 60 calls a minute from an address (in memory); codes have the limits of the accounts.
+A code asked for too soon after another (`CODE_WAIT`, 30 s) is a 429 with the seconds left in `wait`.
+
+Every email goes through `sendMail` (`src/mailer.ts`) with the looks of `src/letter.ts`: the name and the colour of the game come
+from `src/games.ts`, and what it says is plain text, from which the HTML is made.
 
 In nginx, next to the others (a prefix, with its slash):
 

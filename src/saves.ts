@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import express from "express";
-import { cleanEmail, deleteAccount, emailOf, mailboxTaken, newCode, onForget, onSignOut, playerWithEmail, takeCode, throwaway, type Player } from "./accounts.ts";
+import { cleanEmail, codeWait, deleteAccount, emailOf, mailboxTaken, newCode, onForget, onSignOut, playerWithEmail, takeCode, throwaway, type Player } from "./accounts.ts";
 import { db, together } from "./db.ts";
 import { gameById, type Game } from "./games.ts";
 import { ipAllows } from "./limits.ts";
@@ -144,11 +144,13 @@ saveRoutes.post("/:game/email", withGame((g, req, res) => {
   const email = cleanEmail(req.body?.email);
   if (!email) return res.status(400).json({ error: "badEmail" });
   if (throwaway(email)) return res.status(400).json({ error: "throwaway" });
+  const wait = codeWait(email, "signin", ipOf(req));
+  if (wait) return res.status(429).json({ error: "tooMany", wait });
   if (!ipAllows(ipOf(req), "emails")) return res.status(429).json({ error: "tooMany" });
   const attempt = randomUUID();
   const code = newCode(email, attempt, "signin", ipOf(req));
   if (!code) return res.status(429).json({ error: "tooMany" });
-  void sendCode(email, "signin", code, String(req.body?.lang ?? "en"), g.name).catch((err) => console.error("[mail] not sent:", err instanceof Error ? err.message : err));
+  void sendCode(email, "signin", code, String(req.body?.lang ?? "en"), g).catch((err) => console.error("[mail] not sent:", err instanceof Error ? err.message : err));
   res.json({ attempt });
 }));
 
@@ -197,10 +199,12 @@ saveRoutes.post("/:game/delete/code", withPlayer((p, g, req, res) => {
   const email = emailOf(p.id);
   if (!email || !mailEnabled()) return res.status(503).json({ error: "noMail" });
   if (willBeCharged(p.id)) return res.status(409).json({ error: "paying" });
+  const wait = codeWait(email, "delete", ipOf(req));
+  if (wait) return res.status(429).json({ error: "tooMany", wait });
   if (!ipAllows(ipOf(req), "emails")) return res.status(429).json({ error: "tooMany" });
-  const code = newCode(email, p.id, "delete");
+  const code = newCode(email, p.id, "delete", ipOf(req));
   if (!code) return res.status(429).json({ error: "tooMany" });
-  void sendCode(email, "delete", code, String(req.body?.lang ?? "en"), g.name).catch((err) => console.error("[mail] not sent:", err instanceof Error ? err.message : err));
+  void sendCode(email, "delete", code, String(req.body?.lang ?? "en"), g).catch((err) => console.error("[mail] not sent:", err instanceof Error ? err.message : err));
   res.json({ ok: true });
 }));
 

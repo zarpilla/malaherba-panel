@@ -7,7 +7,7 @@ import path from "node:path";
 process.env.DB_FILE = path.join(mkdtempSync(path.join(tmpdir(), "panel-")), "panel.db");
 process.env.GAME_KEY_VERBA = "verba-key-of-the-tests";
 process.env.GAME_URL_VERBA = "";
-for (const k of ["SMTP_URL", "MAIL_FROM", "NODE_ENV", "SECRET", "IP_EMAILS_DAY", "IP_TRIES_DAY", "IP_REPORTS_DAY", "ANTHROPIC_API_KEY", "ZAI_API_KEY", "ZAI_BASE_URL", "REPORTS_KEY", "REPORTS_DIR"]) delete process.env[k];
+for (const k of ["SMTP_URL", "MAIL_FROM", "NODE_ENV", "SECRET", "IP_EMAILS_DAY", "IP_TRIES_DAY", "IP_REPORTS_DAY", "CODE_WAIT", "ANTHROPIC_API_KEY", "ZAI_API_KEY", "ZAI_BASE_URL", "REPORTS_KEY", "REPORTS_DIR"]) delete process.env[k];
 export const REPORTS_KEY = "reports-key-of-the-tests";
 
 export const PASSWORD = "a long password";

@@ -227,18 +227,20 @@ reportRoutes.get("/:id/shots/:n", one((r, req, res) => {
 }));
 
 const CLOSED = {
-  ca: ["{game}: ja hem arreglat el que ens vas dir", "Hola,\n\nGràcies per escriure'ns des de {game} el {date}. El que ens vas explicar ja està resolt.{note}\n\nEl que vas escriure:\n«{text}»\n\nAquest és l'únic correu que rebràs: ja hem esborrat la teva adreça.\n\nMala Herba Soft"],
-  es: ["{game}: ya hemos arreglado lo que nos dijiste", "Hola:\n\nGracias por escribirnos desde {game} el {date}. Lo que nos contaste ya está resuelto.{note}\n\nLo que escribiste:\n«{text}»\n\nEste es el único correo que recibirás: ya hemos borrado tu dirección.\n\nMala Herba Soft"],
-  en: ["{game}: we have fixed what you told us", "Hello,\n\nThank you for writing to us from {game} on {date}. What you told us about is now sorted.{note}\n\nWhat you wrote:\n“{text}”\n\nThis is the only email you will get: we have already deleted your address.\n\nMala Herba Soft"],
+  ca: ["{game}: ja hem arreglat el que ens vas dir", "Hola,\n\nGràcies per escriure'ns des de {game} el {date}. El que ens vas explicar ja està resolt.{note}\n\nEl que vas escriure:\n«{text}»\n\nAquest és l'únic correu que rebràs: ja hem esborrat la teva adreça."],
+  es: ["{game}: ya hemos arreglado lo que nos dijiste", "Hola:\n\nGracias por escribirnos desde {game} el {date}. Lo que nos contaste ya está resuelto.{note}\n\nLo que escribiste:\n«{text}»\n\nEste es el único correo que recibirás: ya hemos borrado tu dirección."],
+  en: ["{game}: we have fixed what you told us", "Hello,\n\nThank you for writing to us from {game} on {date}. What you told us about is now sorted.{note}\n\nWhat you wrote:\n“{text}”\n\nThis is the only email you will get: we have already deleted your address."],
 } as const;
 
 async function tellClosed(r: Row, note: string) {
   if (!r.email) return;
-  const [subject, body] = CLOSED[(r.lang as keyof typeof CLOSED) in CLOSED ? (r.lang as keyof typeof CLOSED) : "en"];
-  const game = gameById(r.game)?.name ?? r.game;
+  const lang = (r.lang as keyof typeof CLOSED) in CLOSED ? (r.lang as keyof typeof CLOSED) : "en";
+  const [subject, body] = CLOSED[lang];
+  const from = gameById(r.game) ?? { name: r.game, color: "#9cc46a" };
+  const game = from.name;
   const date = new Date(r.at).toLocaleDateString(r.lang === "en" ? "en-GB" : r.lang);
   const text = r.text.length > 600 ? `${r.text.slice(0, 600)}…` : r.text;
-  await sendMail(r.email, subject.replace("{game}", game), body.replace("{game}", game).replace("{date}", date).replace("{note}", note ? `\n\n${note}` : "").replace("{text}", text));
+  await sendMail(r.email, from, subject.replace("{game}", game), body.replace("{game}", game).replace("{date}", date).replace("{note}", note ? `\n\n${note}` : "").replace("{text}", text), lang);
 }
 
 /**

@@ -1,4 +1,5 @@
 import { createTransport, type Transporter } from "nodemailer";
+import { htmlOf, textOf, type Sender } from "./letter.ts";
 
 // The emails the server sends, through any service that speaks SMTP: SMTP_URL ("smtps://user:key@host:465") and
 // MAIL_FROM. Without it, in development the email is written on the console; in production there is no email at all.
@@ -9,31 +10,56 @@ export const mailEnabled = () => (smtp() ? Boolean(process.env.MAIL_FROM?.trim()
 
 let transport: Transporter | null = null;
 
-export async function sendMail(to: string, subject: string, text: string) {
+/** An email from a game, with the studio's looks (letter.ts). `body`: plain text, with blank lines between paragraphs. */
+export async function sendMail(to: string, game: Sender, subject: string, body: string, lang: string) {
+  const text = textOf(body);
   if (!smtp()) {
     if (production()) throw new Error("no SMTP_URL");
     console.log(`[mail] to ${to}: ${subject}\n${text}`);
     return;
   }
   transport ??= createTransport(smtp());
-  await transport.sendMail({ from: process.env.MAIL_FROM, to, subject, text });
+  await transport.sendMail({ from: process.env.MAIL_FROM, to, subject, text, html: htmlOf(game, subject, body, lang) });
 }
 
+const ENDS = {
+  en: "It works for 10 minutes.\n\nIf you did not ask for it, ",
+  ca: "Val durant 10 minuts.\n\nSi no l'has demanat, ",
+  es: "Vale durante 10 minutos.\n\nSi no lo has pedido, ",
+};
+/** For a game whose players and cities are its server's; and for one whose saved games are here (saves.ts). */
 const TEXTS = {
-  en: { signin: ["Your VERBA code: {code}", "{code} is your code to enter VERBA. It works for 10 minutes.\n\nIf you did not ask for it, you can ignore this email."], delete: ["Delete your VERBA account: {code}", "{code} is the code that deletes your VERBA account and its cities for good. It works for 10 minutes.\n\nIf you did not ask for it, do not give it to anyone."] },
-  ca: { signin: ["El teu codi de VERBA: {code}", "{code} és el teu codi per entrar a VERBA. Val durant 10 minuts.\n\nSi no l'has demanat, pots ignorar aquest correu."], delete: ["Esborrar el compte de VERBA: {code}", "{code} és el codi que esborra per sempre el teu compte de VERBA i les seves ciutats. Val durant 10 minuts.\n\nSi no l'has demanat, no el donis a ningú."] },
-  es: { signin: ["Tu código de VERBA: {code}", "{code} es tu código para entrar en VERBA. Vale durante 10 minutos.\n\nSi no lo has pedido, puedes ignorar este correo."], delete: ["Borrar la cuenta de VERBA: {code}", "{code} es el código que borra para siempre tu cuenta de VERBA y sus ciudades. Vale durante 10 minutos.\n\nSi no lo has pedido, no se lo des a nadie."] },
-} as const;
+  en: {
+    signin: ["Your {game} code: {code}", `This is your code to enter {game}:\n\n{code}\n\n${ENDS.en}you can ignore this email.`],
+    delete: ["Delete your {game} account: {code}", `This code deletes your {game} account and its cities for good:\n\n{code}\n\n${ENDS.en}do not give it to anyone.`],
+  },
+  ca: {
+    signin: ["El teu codi de {game}: {code}", `Aquest és el teu codi per entrar a {game}:\n\n{code}\n\n${ENDS.ca}pots ignorar aquest correu.`],
+    delete: ["Esborrar el compte de {game}: {code}", `Aquest codi esborra per sempre el teu compte de {game} i les seves ciutats:\n\n{code}\n\n${ENDS.ca}no el donis a ningú.`],
+  },
+  es: {
+    signin: ["Tu código de {game}: {code}", `Este es tu código para entrar en {game}:\n\n{code}\n\n${ENDS.es}puedes ignorar este correo.`],
+    delete: ["Borrar la cuenta de {game}: {code}", `Este código borra para siempre tu cuenta de {game} y sus ciudades:\n\n{code}\n\n${ENDS.es}no se lo des a nadie.`],
+  },
+};
+const SAVES: typeof TEXTS = {
+  en: {
+    signin: ["Your {game} code: {code}", `This is your code to keep your {game} save in your Mala Herba Soft account:\n\n{code}\n\n${ENDS.en}you can ignore this email.`],
+    delete: ["Delete your Mala Herba Soft account: {code}", `This code deletes your Mala Herba Soft account for good, with what it has in every game: the {game} save and, if you play it, your VERBA cities.\n\n{code}\n\n${ENDS.en}do not give it to anyone.`],
+  },
+  ca: {
+    signin: ["El teu codi de {game}: {code}", `Aquest és el teu codi per desar la partida de {game} al teu compte de Mala Herba Soft:\n\n{code}\n\n${ENDS.ca}pots ignorar aquest correu.`],
+    delete: ["Esborrar el compte de Mala Herba Soft: {code}", `Aquest codi esborra per sempre el teu compte de Mala Herba Soft, amb el que hi tens de cada joc: la partida de {game} i, si hi jugues, les ciutats de VERBA.\n\n{code}\n\n${ENDS.ca}no el donis a ningú.`],
+  },
+  es: {
+    signin: ["Tu código de {game}: {code}", `Este es tu código para guardar la partida de {game} en tu cuenta de Mala Herba Soft:\n\n{code}\n\n${ENDS.es}puedes ignorar este correo.`],
+    delete: ["Borrar la cuenta de Mala Herba Soft: {code}", `Este código borra para siempre tu cuenta de Mala Herba Soft, con lo que tienes en cada juego: la partida de {game} y, si juegas, las ciudades de VERBA.\n\n{code}\n\n${ENDS.es}no se lo des a nadie.`],
+  },
+};
 
-/** The same, from a game whose saved games are here (saves.ts): the account is the studio's. */
-const SAVES = {
-  en: { signin: ["Your {game} code: {code}", "{code} is your code to keep your {game} save in your Mala Herba Soft account. It works for 10 minutes.\n\nIf you did not ask for it, you can ignore this email."], delete: ["Delete your Mala Herba Soft account: {code}", "{code} is the code that deletes your Mala Herba Soft account for good, with what it has in every game: the {game} save and, if you play it, your VERBA cities. It works for 10 minutes.\n\nIf you did not ask for it, do not give it to anyone."] },
-  ca: { signin: ["El teu codi de {game}: {code}", "{code} és el teu codi per desar la partida de {game} al teu compte de Mala Herba Soft. Val durant 10 minuts.\n\nSi no l'has demanat, pots ignorar aquest correu."], delete: ["Esborrar el compte de Mala Herba Soft: {code}", "{code} és el codi que esborra per sempre el teu compte de Mala Herba Soft, amb el que hi tens de cada joc: la partida de {game} i, si hi jugues, les ciutats de VERBA. Val durant 10 minuts.\n\nSi no l'has demanat, no el donis a ningú."] },
-} as const;
-
-export function sendCode(to: string, purpose: "signin" | "delete", code: string, locale: string, savesOf?: string) {
-  const lang = locale.split("-")[0];
-  const [subject, text] = savesOf ? (SAVES[lang as keyof typeof SAVES] ?? SAVES.en)[purpose] : (TEXTS[lang as keyof typeof TEXTS] ?? TEXTS.en)[purpose];
-  const put = (s: string) => s.replace("{code}", code).replace("{game}", savesOf ?? "");
-  return sendMail(to, put(subject), put(text));
+export function sendCode(to: string, purpose: "signin" | "delete", code: string, locale: string, game: Sender & { saves?: boolean }) {
+  const asked = locale.split("-")[0];
+  const lang = Object.hasOwn(TEXTS, asked) ? (asked as keyof typeof TEXTS) : "en";
+  const [subject, body] = (game.saves ? SAVES : TEXTS)[lang][purpose].map((s) => s.replaceAll("{game}", game.name).replaceAll("{code}", code));
+  return sendMail(to, game, subject, body, lang);
 }

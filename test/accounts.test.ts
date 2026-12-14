@@ -237,3 +237,26 @@ test("a database of before, with two accounts of a mailbox, starts", () => {
   const code = `const a = await import("./src/accounts.ts"); const as = (e) => a.confirmEmail(a.anonymousPlayer().player, e).player.id; console.log(["a@b.cat", "a+x@b.cat"].map(as).join(), a.mailboxTaken("3", "a+new@b.cat"));`;
   for (let i = 0; i < 2; i++) assert.equal(execFileSync(process.execPath, ["--input-type=module-typescript", "-e", code], { env: { ...process.env, DB_FILE: file }, encoding: "utf8", cwd: path.resolve(import.meta.dirname, "..") }).trim(), "1,2 true");
 });
+
+test("a code, and the next one half a minute later; someone else's do not make the owner wait", async () => {
+  process.env.CODE_WAIT = "30";
+  try {
+    const p = a.anonymousPlayer();
+    const ask = (email: string) => s.post("/account/email", { email, locale: "ca" }, p.token);
+    assert.equal((await ask("wait@example.com")).status, 200);
+    const code = codeTo("wait@example.com");
+    const soon = await ask("wait@example.com");
+    assert.equal(soon.status, 429);
+    assert.equal(soon.body.error, "account.wait");
+    assert.ok(soon.body.wait > 0 && soon.body.wait <= 30);
+    assert.equal((await ask("other@example.com")).status, 200);
+    assert.equal(a.codeWait("wait@example.com", "signin", "203.0.113.9"), 0);
+    assert.equal(a.codeWait("wait@example.com", "delete"), 0);
+    // The one that was sent is still good.
+    assert.equal((await s.post("/account/email/confirm", { email: "wait@example.com", code }, p.token)).status, 200);
+    process.env.CODE_WAIT = "0";
+    assert.equal((await ask("wait@example.com")).status, 200);
+  } finally {
+    delete process.env.CODE_WAIT;
+  }
+});

@@ -1,5 +1,5 @@
 import express from "express";
-import { anonymousPlayer, cleanEmail, closeSession, confirmEmail, deleteAccount, emailOf, everythingOf, isAnonymous, mailboxTaken, namedPlayer, newCode, renamePlayer, setNews, takeCode, throwaway, wantsNews, wouldReplaceEmail, type Player } from "./accounts.ts";
+import { anonymousPlayer, cleanEmail, closeSession, codeWait, confirmEmail, deleteAccount, emailOf, everythingOf, isAnonymous, mailboxTaken, namedPlayer, newCode, renamePlayer, setNews, takeCode, throwaway, wantsNews, wouldReplaceEmail, type Player } from "./accounts.ts";
 import { allowancesOf, grantsOf, standing } from "./allowances.ts";
 import { bearer, clientIp, playerIp, fromGame, fromPlayer } from "./gameauth.ts";
 import type { Game } from "./games.ts";
@@ -29,9 +29,9 @@ const cleanName = (raw: unknown) => {
   const name = String(raw ?? "").trim().replace(/\s+/g, " ");
   return name.length >= 2 && name.length <= 24 && /^[\p{L}\p{N}][\p{L}\p{N} .'’-]*$/u.test(name) ? name : null;
 };
-const mail = (to: string, purpose: "signin" | "delete", code: string, locale: unknown) =>
+const mail = (to: string, purpose: "signin" | "delete", code: string, locale: unknown, game: Game) =>
   // Not waited for: how long it takes says nothing either.
-  void sendCode(to, purpose, code, String(locale ?? "en")).catch((err) => console.error("[mail] not sent:", err instanceof Error ? err.message : err));
+  void sendCode(to, purpose, code, String(locale ?? "en"), game).catch((err) => console.error("[mail] not sent:", err instanceof Error ? err.message : err));
 const digits = (raw: unknown) => String(raw ?? "").replace(/\s/g, "");
 
 export const accountRoutes = express.Router();
@@ -59,15 +59,17 @@ accountRoutes.post("/name", fromPlayer((player, g, req, res) => {
 }));
 
 /** Sends a code to an address. The answer is the same whether anyone has it or not. */
-accountRoutes.post("/email", fromPlayer((player, _g, req, res) => {
+accountRoutes.post("/email", fromPlayer((player, g, req, res) => {
   if (!mailEnabled()) return res.status(503).json({ error: "account.noMail" });
   const email = cleanEmail(req.body?.email);
   if (!email) return res.status(400).json({ error: "account.badEmail" });
   if (throwaway(email)) return res.status(400).json({ error: "account.throwaway" });
+  const wait = codeWait(email, "signin", clientIp(req));
+  if (wait) return res.status(429).json({ error: "account.wait", wait });
   if (!ipAllows(clientIp(req), "emails")) return res.status(429).json({ error: "account.tooMany" });
   const code = newCode(email, player.id, "signin", clientIp(req));
   if (!code) return res.status(429).json({ error: "account.tooMany" });
-  mail(email, "signin", code, req.body?.locale);
+  mail(email, "signin", code, req.body?.locale, g);
   res.json({ ok: true });
 }));
 
@@ -114,14 +116,16 @@ accountRoutes.post("/news", fromPlayer((player, g, req, res) => {
 accountRoutes.get("/export", fromPlayer((player, _g, _req, res) => res.json({ ...everythingOf(player.id), ...grantsOf(player.id), played: timeOfPlayer(player.id), saves: savesOf(player.id) })));
 
 /** The code that deletes the account, to the email it has. */
-accountRoutes.post("/delete/code", fromPlayer((player, _g, req, res) => {
+accountRoutes.post("/delete/code", fromPlayer((player, g, req, res) => {
   const email = emailOf(player.id);
   if (!email) return res.status(400).json({ error: "account.noEmail" });
   if (!mailEnabled()) return res.status(503).json({ error: "account.noMail" });
+  const wait = codeWait(email, "delete", clientIp(req));
+  if (wait) return res.status(429).json({ error: "account.wait", wait });
   if (!ipAllows(clientIp(req), "emails")) return res.status(429).json({ error: "account.tooMany" });
-  const code = newCode(email, player.id, "delete");
+  const code = newCode(email, player.id, "delete", clientIp(req));
   if (!code) return res.status(429).json({ error: "account.tooMany" });
-  mail(email, "delete", code, req.body?.locale);
+  mail(email, "delete", code, req.body?.locale, g);
   res.json({ ok: true });
 }));
 

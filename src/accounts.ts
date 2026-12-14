@@ -218,6 +218,24 @@ export const wouldReplaceEmail = (playerId: string, email: string) => emailOf(pl
 export type Purpose = "signin" | "delete";
 
 /**
+ * Seconds between one code to an address and the next, for whoever asks from a network: another's do not make the owner
+ * wait. In production even when not set (CODE_WAIT), in development only when it is. In memory: it is only a moment.
+ */
+const waitOf = () => {
+  const raw = process.env.CODE_WAIT?.trim();
+  return raw && Number.isFinite(Number(raw)) ? Number(raw) : process.env.NODE_ENV === "production" ? 30 : 0;
+};
+const lastCodes = new Map<string, number>();
+const askedBy = (email: string, purpose: Purpose, ip?: string) => keyed("code wait", `${mailboxOf(email)} ${purpose} ${networkOf(ip)}`);
+/** How many seconds are left until another code can be asked for; 0: now. */
+export function codeWait(email: string, purpose: Purpose, ip?: string): number {
+  const since = Date.now() - waitOf() * 1000;
+  for (const [who, at] of lastCodes) if (at <= since) lastCodes.delete(who);
+  const at = lastCodes.get(askedBy(email, purpose, ip));
+  return at === undefined ? 0 : Math.ceil((at - since) / 1000);
+}
+
+/**
  * A code for this address, asked for by this player; null when too many were sent to it today. The one before is void.
  * `ip`: where they ask from. The account's own code to delete it is counted apart: nobody else can ask for one.
  */
@@ -233,6 +251,7 @@ export function newCode(email: string, playerId: string, purpose: Purpose, ip?: 
   } else if (!count(`${who} ${keyed("code network", `${day} ${networkOf(ip)}`).slice(0, 24)}`, CODES_A_DAY) || !count(who, CODES_A_MAILBOX)) return null;
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   db.prepare("INSERT OR REPLACE INTO email_codes (who, player_id, purpose, hash, expires, tries) VALUES (?, ?, ?, ?, ?, 0)").run(keyed("email", email), playerId, purpose, keyed("code", `${email} ${playerId} ${purpose} ${code}`), inMinutes(CODE_MINUTES));
+  lastCodes.set(askedBy(email, purpose, ip), Date.now());
   return code;
 }
 
