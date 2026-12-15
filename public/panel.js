@@ -29,8 +29,10 @@ const el = (tag, props = {}, ...kids) => {
 const num = (n, d = 0) => new Intl.NumberFormat("ca", { maximumFractionDigits: d }).format(n);
 const money = (cents, currency) => new Intl.NumberFormat("ca", { style: "currency", currency }).format(cents / 100);
 const usd = (n) => `${new Intl.NumberFormat("ca", { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(n)} $`;
-const date = (s) => (s ? new Date(s).toLocaleDateString("ca") : "—");
-const when = (s) => new Date(s).toLocaleString("ca", { dateStyle: "short", timeStyle: "short" });
+/** Days as 08/12/2026, always with two figures. */
+const DAY = { day: "2-digit", month: "2-digit", year: "numeric" };
+const date = (s) => (s ? new Date(s).toLocaleDateString("ca", DAY) : "—");
+const when = (s) => new Date(s).toLocaleString("ca", { ...DAY, hour: "2-digit", minute: "2-digit" });
 let toastTimer;
 function toast(text) {
   const t = document.querySelector("#toast");
@@ -234,7 +236,7 @@ async function home() {
       el("td", { class: "num" }, num(g.played?.sessions ?? 0)), el("td", { class: "num" }, g.played?.perSession == null ? "—" : minutes(g.played.perSession)), el("td", { class: "num" }, minutes(g.played?.minutes ?? 0)),
       el("td", { class: "num" }, g.inRange ? num(g.inRange.players) : "—"), el("td", { class: "num" }, g.inRange ? num(g.inRange.subscribers) : "—"), el("td", { class: "num" }, g.inRange ? usd(g.inRange.spent) : "—"),
       el("td", {}, g.accounts ? [link(g, "jugadors", "Jugadors"), " · ", link(g, "settings", "Settings")] : el("span", { class: "hint" }, "sense comptes"))))),
-    el("p", { class: "hint" }, `Jugadors: els que hi han jugat amb compte ${chosen().said}. Subscriptors: els que ho han estat algun d'aquests dies. Les aventures i Vesper no tenen comptes: només se'n compta com s'hi juga, de tothom alhora, sense saber qui.`),
+    el("p", { class: "hint" }, `Jugadors: els comptes que hi han entrat o jugat ${chosen().said}. Subscriptors: els que ho han estat algun d'aquests dies. Les aventures i Vesper no tenen comptes: només se'n compta com s'hi juga, de tothom alhora, sense saber qui.`),
     el("h2", {}, "Comptes"),
     !o.smtp && el("div", { class: "note" }, o.mail ? "Sense SMTP_URL: els codis de correu surten a la consola del panell." : "No s'envien correus: falten SMTP_URL i MAIL_FROM al .env del panell."),
     el("div", { class: "cards" }, card(num(o.players), "jugadors"), card(num(o.anonymous), "sense nom propi"), card(num(o.emails), "amb correu"), card(num(o.activeToday), "han jugat avui")),

@@ -93,6 +93,17 @@ test("today and yesterday: a day that ends so many days back", async () => {
   assert.equal((await of("days=1&ago=2")).sessions, undefined, "the day before");
 });
 
+test("the players of some days: also those who came in and never told any time", async () => {
+  const players = async (q: string) => (await admin(`/overview?${q}`)).body.games.find((g: any) => g.id === "verba").inRange.players;
+  const before = [await players("days=7"), await players("days=30")];
+  const p = (await s.post("/account/new")).body;
+  assert.equal(await players("days=7"), before[0] + 1, "came in today");
+  const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000).toISOString();
+  db.prepare("UPDATE sessions SET created_at = ?, used_on = ? WHERE player_id = ?").run(tenDaysAgo, tenDaysAgo.slice(0, 10), p.id);
+  assert.equal(await players("days=7"), before[0], "ten days ago: not in the last seven");
+  assert.equal(await players("days=30"), before[1] + 1, "but in the last thirty");
+});
+
 test("a game's server tells it, and with a player it is also their account's", async () => {
   const p = (await s.post("/account/new")).body;
   assert.equal((await s.call("POST", "/api/service/play", { ev: "nova" })).status, 403, "only with the game's key");
@@ -101,7 +112,7 @@ test("a game's server tells it, and with a player it is also their account's", a
   assert.equal((await s.post("/service/play", { ev: "continua", player: null })).status, 200);
   assert.equal((await s.post("/service/play", { ev: "acte", v: "2" })).status, 400, "VERBA has no acts");
   assert.equal((await s.post("/service/play", { ev: "nova", player: 7 })).status, 400);
-  const verba = (await admin("/games/verba")).body.played;
+  const verba = (await admin("/games/verba?days=1")).body.played;
   assert.deepEqual([verba.sessions, verba.minutes, verba.players], [2, 5, 1]);
   assert.deepEqual(verba.origins, { "": { sessions: 2, minutes: 5 } }, "its server did not say where from");
   assert.equal((await s.post("/service/play", { ev: "nova", o: "web" })).status, 200);

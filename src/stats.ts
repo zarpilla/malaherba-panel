@@ -240,8 +240,18 @@ export const timeOfPlayer = (playerId: string) =>
   db.prepare("SELECT game, day, sessions, seconds FROM player_time WHERE player_id = ? ORDER BY game, day").all(playerId);
 
 /** How many accounts played a game in `days` days that end `ago` days back. */
-export const playersWhoPlayed = (game: Game, days: number, ago = 0) =>
-  (db.prepare("SELECT COUNT(DISTINCT player_id) AS n FROM player_time WHERE game = ? AND day >= ? AND day <= ?").get(game.id, ...range(days, ago)) as { n: number }).n;
+/**
+ * The accounts that played `game` in those days: those whose time it told, and those who came in. A session only keeps
+ * its first and its last day, so one who played before and also after the days, with the same session, is missed. The
+ * sessions are of every game with accounts: while VERBA is the only one, they are its.
+ */
+export function playersWhoPlayed(game: Game, days: number, ago = 0) {
+  const [from, to] = range(days, ago);
+  const sessions = GAMES.filter((g) => g.accounts).length === 1
+    ? "UNION SELECT player_id FROM sessions WHERE (used_on >= ?1 AND used_on <= ?2) OR (substr(created_at, 1, 10) >= ?1 AND substr(created_at, 1, 10) <= ?2)"
+    : "";
+  return (db.prepare(`SELECT COUNT(*) AS n FROM (SELECT player_id FROM player_time WHERE game = ?3 AND day >= ?1 AND day <= ?2 ${sessions})`).get(from, to, game.id) as { n: number }).n;
+}
 
 // --- From the browser, at most so many a minute from an address -----------------------------------
 
