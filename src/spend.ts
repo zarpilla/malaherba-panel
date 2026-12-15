@@ -30,5 +30,7 @@ export function addSpend(game: Game, id: string, entries: { player: string | nul
   }
 }
 export const spentToday = (game: Game) => (db.prepare("SELECT usd FROM spend WHERE game = ? AND day = ?").get(game.id, today()) as { usd: number } | undefined)?.usd ?? 0;
+/** Spent from `from` to `to` (both days included). */
+export const spentIn = (game: Game, from: string, to: string) => (db.prepare("SELECT COALESCE(SUM(usd), 0) AS usd FROM spend WHERE game = ? AND day >= ? AND day <= ?").get(game.id, from, to) as { usd: number }).usd;
 export const spendDays = (game: Game) => db.prepare("SELECT day, usd FROM spend WHERE game = ? ORDER BY day DESC LIMIT 30").all(game.id);
 export const spentBy = (game: Game, playerId: string) => (db.prepare("SELECT usd FROM player_spend WHERE game = ? AND player_id = ?").get(game.id, playerId) as { usd: number } | undefined)?.usd ?? 0;

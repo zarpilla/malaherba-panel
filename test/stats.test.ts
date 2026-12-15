@@ -74,6 +74,8 @@ test("the owner sees every game: sessions, minutes, and how far they get", async
   assert.deepEqual(o.games.find((g: any) => g.id === "vesper").played.phases, { sis: { 0: 1, 2: 1 } });
   assert.deepEqual(o.games.find((g: any) => g.id === "vesper").played.ratings, { sis: { 3: 1, 4: 1, 5: 0 } });
   assert.equal(o.games.find((g: any) => g.id === "ultima-arrel").played, null, "not played: nothing");
+  assert.equal(ferro.inRange, null, "no accounts: no players, subscribers or spend");
+  assert.deepEqual(Object.keys(o.games.find((g: any) => g.id === "verba").inRange), ["players", "subscribers", "spent"], "of the days chosen");
   const page = (await admin("/games/ferro-9")).body;
   assert.equal(page.played.daily.length, 1);
   assert.equal(page.players, undefined, "a game with no accounts has no players");

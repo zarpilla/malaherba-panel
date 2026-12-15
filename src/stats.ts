@@ -165,7 +165,7 @@ export interface Summary {
 
 const dayAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 /** The first and the last day of `days` days that end `ago` days back (0 is today). */
-const range = (days: number, ago = 0) => [dayAgo(ago + days - 1), dayAgo(ago)];
+export const range = (days: number, ago = 0) => [dayAgo(ago + days - 1), dayAgo(ago)];
 
 /** Of every game, `days` days that end `ago` days back (today is one, and ago 0). */
 export function summaries(days: number, ago = 0): Record<string, Summary> {

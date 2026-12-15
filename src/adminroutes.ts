@@ -7,9 +7,9 @@ import { testMode } from "./stripe.ts";
 import { income, priceOf, subscriptionOf } from "./subscriptions.ts";
 import { mailEnabled } from "./mailer.ts";
 import { ownSettings, setSetting, setting, valid } from "./settings.ts";
-import { spendDays, spentBy, spentToday } from "./spend.ts";
+import { spendDays, spentBy, spentIn, spentToday } from "./spend.ts";
 import { counts, reportRoutes } from "./reports.ts";
-import { originsOf, playersWhoPlayed, summaries, timeOf } from "./stats.ts";
+import { originsOf, playersWhoPlayed, range, summaries, timeOf } from "./stats.ts";
 
 // The owner's pages: the players and, of each game, what they have left and have used, the money spent, and the settings,
 // everyone's and a player's own. Only with the owner's session (app.ts). What is changed here is written down.
@@ -78,6 +78,19 @@ function figures(g: Game) {
   };
 }
 
+/** Of a game with accounts, in the days chosen: who played, who was subscribed some of those days, and what was spent. */
+function figuresIn(g: Game, days: number, ago: number) {
+  if (!g.accounts) return null;
+  const [from, to] = range(days, ago);
+  const start = `${from}T00:00:00.000Z`;
+  const end = new Date(Date.parse(`${to}T00:00:00.000Z`) + 86_400_000).toISOString();
+  return {
+    players: playersWhoPlayed(g, days, ago),
+    subscribers: count("SELECT COUNT(DISTINCT player_id) AS n FROM entitlements WHERE game = ? AND starts < ? AND (ends IS NULL OR ends > ?)", g.id, end, start),
+    spent: spentIn(g, from, to),
+  };
+}
+
 /** Every game, and the accounts, that are of all of them. */
 adminRoutes.get("/overview", (req, res) => {
   const days = daysOf(req);
@@ -93,7 +106,7 @@ adminRoutes.get("/overview", (req, res) => {
     emails: count("SELECT COUNT(*) AS n FROM identities WHERE kind = 'email'"),
     activeToday: count("SELECT COUNT(DISTINCT player_id) AS n FROM sessions WHERE used_on = ?", today()),
     reports: counts(),
-    games: GAMES.map((g) => ({ ...described(g), ...figures(g), played: played[g.id] ?? null })),
+    games: GAMES.map((g) => ({ ...described(g), ...figures(g), played: played[g.id] ?? null, inRange: figuresIn(g, days, ago) })),
   });
 });
 
