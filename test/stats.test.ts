@@ -47,10 +47,10 @@ test("from the browser: where it is played from, and with nothing said, itch.io"
 
 test("from the browser: the rooms of Resclosa 90", async () => {
   const room = "1-02-el-moll";
-  for (const e of [{ ev: "nova" }, { ev: "fase", v: `${room}:0` }, { ev: "fase", v: `${room}:1` }, { ev: "missio", v: room }]) assert.equal(await beacon({ joc: "resclosa-90", o: "web", ...e }, "192.0.2.10"), 204);
+  for (const e of [{ ev: "nova" }, { ev: "fase", v: `${room}:0` }, { ev: "fase", v: `${room}:1` }, { ev: "fase", v: `${room}:2` }, { ev: "missio", v: room }]) assert.equal(await beacon({ joc: "resclosa-90", o: "web", ...e }, "192.0.2.10"), 204);
   const { rooms, played } = (await admin("/games/resclosa-90?days=7")).body;
   assert.equal(rooms, true);
-  assert.deepEqual(played.phases, { [room]: { 0: 1, 1: 1 } });
+  assert.deepEqual(played.phases, { [room]: { 0: 1, 1: 1, 2: 1 } });
   assert.deepEqual(played.missions, { [room]: 1 });
 });
 

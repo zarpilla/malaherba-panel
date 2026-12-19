@@ -146,18 +146,18 @@ function funnel(p) {
   ];
 }
 
-/** Where players get stuck (Resclosa 90), room by room: how many go in, ask for a hint and get out. */
+/** Where players get stuck (Resclosa 90, Orbital Aqua), room by room: how many go in, ask for a hint, spend a joker to be shown the solution, and get out by themselves. */
 function roomsOf(p) {
   const ids = [...new Set([...Object.keys(p.phases ?? {}), ...Object.keys(p.missions)])].sort((a, b) => a.localeCompare(b, "ca", { numeric: true }));
   if (!ids.length) return [];
   const of = (n, all) => `${num(n)}${all ? ` (${num((n / all) * 100)} %)` : ""}`;
   return [
     el("h3", {}, "On s'encalla la gent: sala per sala"),
-    table(["", { num: "Hi entren" }, { num: "Demanen una pista" }, { num: "Se'n surten" }], ids.map((id) => {
+    table(["", { num: "Hi entren" }, { num: "Demanen una pista" }, { num: "Gasten un comodí" }, { num: "Se'n surten" }], ids.map((id) => {
       const into = p.phases?.[id]?.[0] ?? 0;
-      return el("tr", {}, el("td", {}, id), el("td", { class: "num" }, num(into)), el("td", { class: "num" }, of(p.phases?.[id]?.[1] ?? 0, into)), el("td", { class: "num" }, of(p.missions[id] ?? 0, into)));
+      return el("tr", {}, el("td", {}, id), el("td", { class: "num" }, num(into)), el("td", { class: "num" }, of(p.phases?.[id]?.[1] ?? 0, into)), el("td", { class: "num" }, of(p.phases?.[id]?.[2] ?? 0, into)), el("td", { class: "num" }, of(p.missions[id] ?? 0, into)));
     })),
-    el("p", { class: "hint" }, "Només compten les sales que encara no s'han fet. Entrar-hi i demanar una pista compten una vegada per pàgina: qui hi torna un altre dia, hi torna a entrar."),
+    el("p", { class: "hint" }, "Només compten les sales que encara no s'han fet. Entrar-hi i demanar una pista compten una vegada per pàgina: qui hi torna un altre dia, hi torna a entrar. Amb un comodí, el joc ensenya la solució: la sala només compta a «Se'n surten» si després la fan des del principi."),
   ];
 }
 

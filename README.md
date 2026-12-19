@@ -57,7 +57,7 @@ VERBA's client of all this is `../verba/game/server/src/panel.ts`.
 | `acte` | `2`, `3`… | an adventure's mission `acteN` starts (`progress: "acts"`) |
 | `missio` | its id | a mission is done (`progress: "missions"`) |
 | `final` | its id | an ending |
-| `fase` | `<mission>:<n>` | a phase of a mission is reached (0: it starts). In Resclosa 90 the missions are rooms (`rooms: true`): 0, they go in; 1, they ask for a hint |
+| `fase` | `<mission>:<n>` | a phase of a mission is reached (0: it starts). In Resclosa 90 and Orbital Aqua the missions are rooms (`rooms: true`): 0, they go in; 1, they ask for a hint; 2, they spend a joker and the game shows the solution |
 | `valora` | `<mission>:<1-5>` | a player gives a mission done so many stars (Vesper, in the Diari) |
 | `desvalora` | `<mission>:<1-5>` | they change it: the old one is taken back, so that each counts once |
 | `temps` | seconds | the tab is hidden or closed: the time it was in sight and someone played (4 hours at most) |
