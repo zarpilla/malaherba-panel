@@ -146,7 +146,7 @@ function funnel(p) {
   ];
 }
 
-/** Where players get stuck (Resclosa 90, Orbital Aqua), room by room: how many go in, ask for a hint, spend a joker to be shown the solution, and get out by themselves. */
+/** Where players get stuck (Cota 90, Orbital Aqua), room by room: how many go in, ask for a hint, spend a joker to be shown the solution, and get out by themselves. */
 function roomsOf(p) {
   const ids = [...new Set([...Object.keys(p.phases ?? {}), ...Object.keys(p.missions)])].sort((a, b) => a.localeCompare(b, "ca", { numeric: true }));
   if (!ids.length) return [];

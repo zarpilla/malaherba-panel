@@ -45,7 +45,7 @@ test("from the browser: where it is played from, and with nothing said, itch.io"
   assert.equal(db.prepare("SELECT origin FROM counters WHERE game = 'ferro-9' LIMIT 1").get()!.origin, "itch", "the older builds say nothing");
 });
 
-test("from the browser: the rooms of Resclosa 90", async () => {
+test("from the browser: the rooms of Cota 90", async () => {
   const room = "1-02-el-moll";
   for (const e of [{ ev: "nova" }, { ev: "fase", v: `${room}:0` }, { ev: "fase", v: `${room}:1` }, { ev: "fase", v: `${room}:2` }, { ev: "missio", v: room }]) assert.equal(await beacon({ joc: "resclosa-90", o: "web", ...e }, "192.0.2.10"), 204);
   const { rooms, played } = (await admin("/games/resclosa-90?days=7")).body;
