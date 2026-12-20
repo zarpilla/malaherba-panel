@@ -152,7 +152,7 @@ export const GAMES: Game[] = [
   // Vesper has no server: whoever wants it keeps their saved game here, straight from the browser (saves.ts).
   { ...counted("vesper", "Vesper", "#7ef0d0", "missions"), saves: true },
   // A puzzle a room. What is done and the phases are of a room ("1-02-el-moll"): 0, they go in; 1, they ask for a hint; 2, they spend a joker.
-  { ...counted("resclosa-90", "Cota 90", "#e4cf9f", "missions"), rooms: true },
+  { ...counted("cota-90", "Cota 90", "#e4cf9f", "missions"), rooms: true },
   // The one after it, in the same repo: the rooms are the files of its sections ("310-la-resclosa"), a puzzle each.
   { ...counted("orbital-aqua", "Orbital Aqua", "#f0a45c", "missions"), rooms: true },
   // The point-and-click adventures: anonymous, with no accounts.

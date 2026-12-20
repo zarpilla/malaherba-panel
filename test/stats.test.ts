@@ -47,11 +47,14 @@ test("from the browser: where it is played from, and with nothing said, itch.io"
 
 test("from the browser: the rooms of Cota 90", async () => {
   const room = "1-02-el-moll";
-  for (const e of [{ ev: "nova" }, { ev: "fase", v: `${room}:0` }, { ev: "fase", v: `${room}:1` }, { ev: "fase", v: `${room}:2` }, { ev: "missio", v: room }]) assert.equal(await beacon({ joc: "resclosa-90", o: "web", ...e }, "192.0.2.10"), 204);
-  const { rooms, played } = (await admin("/games/resclosa-90?days=7")).body;
+  for (const e of [{ ev: "nova" }, { ev: "fase", v: `${room}:0` }, { ev: "fase", v: `${room}:1` }, { ev: "fase", v: `${room}:2` }, { ev: "missio", v: room }]) assert.equal(await beacon({ joc: "cota-90", o: "web", ...e }, "192.0.2.10"), 204);
+  const { rooms, played } = (await admin("/games/cota-90?days=7")).body;
   assert.equal(rooms, true);
   assert.deepEqual(played.phases, { [room]: { 0: 1, 1: 1, 2: 1 } });
   assert.deepEqual(played.missions, { [room]: 1 });
+  // an open tab from when it was Resclosa 90
+  assert.equal(await beacon({ joc: "resclosa-90", o: "web", ev: "nova" }, "192.0.2.10"), 204);
+  assert.equal((await admin("/games/cota-90?days=7")).body.played.sessions, 2);
 });
 
 test("from the browser: so many a minute from an address", async () => {

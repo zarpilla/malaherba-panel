@@ -50,6 +50,17 @@ if (!(db.prepare("PRAGMA table_info(counters)").all() as { name: string }[]).som
     `);
   });
 }
+// Cota 90 was Resclosa 90 until 2026-12-20: what was counted then is Cota 90's.
+const RENAMED: Record<string, string> = { "resclosa-90": "cota-90" };
+together(() => {
+  for (const [old, now] of Object.entries(RENAMED)) {
+    db.prepare(
+      `INSERT INTO counters (day, game, origin, ev, v, n) SELECT day, ?, origin, ev, v, n FROM counters WHERE game = ? AND true
+       ON CONFLICT (day, game, origin, ev, v) DO UPDATE SET n = n + excluded.n`,
+    ).run(now, old);
+    db.prepare("DELETE FROM counters WHERE game = ?").run(old);
+  }
+});
 onForget.push((playerId) => {
   for (const table of ["player_time", "player_origin"]) db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(playerId);
 });
@@ -133,7 +144,10 @@ export function count(game: Game, ev: Ev, v: string, n: number, player: string |
 
 /** The body of /api/e: {"joc": "ferro-9", "ev": "acte", "v": "2", "o": "web"}. False when it is not good. */
 export function countFromBrowser(body: unknown): boolean {
-  const game = GAMES.find((g) => g.id === (body as { joc?: unknown } | null)?.joc);
+  const said = (body as { joc?: unknown } | null)?.joc;
+  // (a tab opened before a game was renamed still says the old name)
+  const id = typeof said === "string" && Object.hasOwn(RENAMED, said) ? RENAMED[said] : said;
+  const game = GAMES.find((g) => g.id === id);
   const ok = game && valid(body, game);
   if (!game || !ok) return false;
   // With no "o": a game built before 2026-12-09. Those on the web and Vesper were published again then; what is left of them
