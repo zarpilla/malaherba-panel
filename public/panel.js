@@ -146,6 +146,20 @@ function funnel(p) {
   ];
 }
 
+/** How far players get in a story in parts (Lluna Grisa), in its order: how many start each part, reach each of its stretches, and finish it. */
+function partsOf(parts, p) {
+  if (!Object.keys(p.phases ?? {}).length && !Object.keys(p.missions).length) return [];
+  const of = (n, all) => `${num(n)}${all ? ` (${num((n / all) * 100)} %)` : ""}`;
+  return [
+    el("h3", {}, "Fins on arriben: part per part"),
+    table(["", { num: "La comencen" }, "Hi arriben", { num: "L'acaben" }], parts.map(({ id, name, phases }) => {
+      const ph = p.phases?.[id] ?? {}, start = ph[0] ?? 0;
+      return el("tr", {}, el("td", {}, name), el("td", { class: "num" }, num(start)), el("td", {}, phases.map((said, i) => `${said}: ${of(ph[i + 1] ?? 0, start)}`).join(" · ") || "—"), el("td", { class: "num" }, of(p.missions[id] ?? 0, start)));
+    })),
+    el("p", { class: "hint" }, "Els percentatges són dels qui comencen cada part. Cada tram compta una vegada per partida; qui torna a una partida guardada i el refà, hi torna a comptar. La presa es juga entremig de la vall."),
+  ];
+}
+
 /** Where players get stuck (Cota 90, Orbital Aqua), room by room: how many go in, ask for a hint, spend a joker to be shown the solution, and get out by themselves. */
 function roomsOf(p) {
   const ids = [...new Set([...Object.keys(p.phases ?? {}), ...Object.keys(p.missions)])].sort((a, b) => a.localeCompare(b, "ca", { numeric: true }));
@@ -213,7 +227,7 @@ function playedOf(g, p) {
     })),
     p.origins?.[""] && el("p", { class: "hint" }, "Sense origen: el que es va comptar abans del 9 de desembre de 2026. Des de llavors, el que arriba sense dir d'on ve són els jocs pujats a itch.io abans d'aquell dia."),
     ...reached("Fins on arriben: actes", Object.fromEntries(Object.entries(p.acts).map(([k, n]) => [`Acte ${k}`, n])), ([a], [b]) => a.localeCompare(b, "ca", { numeric: true })),
-    ...(g.rooms ? roomsOf(p) : [...reached("Missions fetes", p.missions, ([, a], [, b]) => b - a), ...funnel(p)]),
+    ...(g.rooms ? roomsOf(p) : g.parts ? partsOf(g.parts, p) : [...reached("Missions fetes", p.missions, ([, a], [, b]) => b - a), ...funnel(p)]),
     ...ratings(p),
     ...reached("Finals", p.endings, ([, a], [, b]) => b - a),
   ];

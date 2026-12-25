@@ -70,6 +70,8 @@ export interface Game {
   progress: "acts" | "missions" | null;
   /** Its missions are rooms, one after the other: the panel says so, in their order, phase 1 is asking for a hint and phase 2 spending a joker (the game shows the solution). */
   rooms?: boolean;
+  /** Its missions are parts of one story, in order: each one's name and what it is to have reached each of its phases, from 1. */
+  parts?: { id: string; name: string; phases: string[] }[];
   kinds: Kind[];
   /** What can be bought once, besides the subscription. */
   packs?: Pack[];
@@ -155,6 +157,20 @@ export const GAMES: Game[] = [
   { ...counted("cota-90", "Cota 90", "#e4cf9f", "missions"), rooms: true },
   // The one after it, in the same repo: the rooms are the files of its sections ("310-la-resclosa"), a puzzle each.
   { ...counted("orbital-aqua", "Orbital Aqua", "#f0a45c", "missions"), rooms: true },
+  // A story in parts. The parts and their phases are the ones of lluna-grisa/src/gris/estadistiques.ts, in the same order.
+  {
+    ...counted("lluna-grisa", "Lluna Grisa", "#b7c0c6", "missions"),
+    parts: [
+      { id: "vall", name: "La vall", phases: ["ràdio tallada", "dins la casa", "té la vàlvula", "torna a la nau", "vàlvula muntada", "antena", "té la goma", "dipòsit tapat", "porta de la presa"] },
+      { id: "presa", name: "Dins de la presa", phases: ["bombes", "gàbia", "comptadors", "menjador", "oficines", "caseta"] },
+      { id: "cisterna", name: "La cisterna", phases: ["surt de la Cantimplora", "mànega feta", "revisió de Nimbus"] },
+      { id: "negada", name: "La vall negada", phases: ["alba", "a la barca", "a la guarda"] },
+      { id: "terminal", name: "La terminal", phases: ["taller", "ha escoltat", "revisió"] },
+      { id: "hangar", name: "L'hangar", phases: ["buidat", "cursa feta"] },
+      { id: "vol", name: "El vol", phases: [] },
+      { id: "epileg", name: "La Cantimplora", phases: [] },
+    ],
+  },
   // The point-and-click adventures: anonymous, with no accounts.
   counted("suma-zero", "Suma Zero", "#5fd4c4", "acts"),
   counted("aigua-verne", "Aigua Verne", "#e8a94e", "acts"),

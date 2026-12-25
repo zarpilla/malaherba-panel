@@ -57,6 +57,13 @@ test("from the browser: the rooms of Cota 90", async () => {
   assert.equal((await admin("/games/cota-90?days=7")).body.played.sessions, 2);
 });
 
+test("from the browser: the parts of Lluna Grisa", async () => {
+  for (const e of [{ ev: "nova" }, { ev: "fase", v: "vall:0" }, { ev: "fase", v: "vall:9" }, { ev: "missio", v: "vall" }, { ev: "final", v: "cantimplora" }]) assert.equal(await beacon({ joc: "lluna-grisa", o: "web", ...e }, "192.0.2.11"), 204);
+  const { parts, played } = (await admin("/games/lluna-grisa?days=7")).body;
+  assert.deepEqual(parts.map((x: any) => x.id), ["vall", "presa", "cisterna", "negada", "terminal", "hangar", "vol", "epileg"]);
+  assert.deepEqual([played.sessions, played.phases, played.missions, played.endings], [1, { vall: { 0: 1, 9: 1 } }, { vall: 1 }, { cantimplora: 1 }]);
+});
+
 test("from the browser: so many a minute from an address", async () => {
   let last = 0;
   for (let i = 0; i < 61; i++) last = await beacon({ joc: "suma-zero", ev: "nova" }, "198.51.100.1");
