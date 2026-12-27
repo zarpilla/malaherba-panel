@@ -10,6 +10,7 @@ import { ownSettings, setSetting, setting, valid } from "./settings.ts";
 import { spendDays, spentBy, spentIn, spentToday } from "./spend.ts";
 import { counts, reportRoutes } from "./reports.ts";
 import { originsOf, playersWhoPlayed, range, summaries, timeOf } from "./stats.ts";
+import { visits } from "./visits.ts";
 
 // The owner's pages: the players and, of each game, what they have left and have used, the money spent, and the settings,
 // everyone's and a player's own. Only with the owner's session (app.ts). What is changed here is written down.
@@ -107,6 +108,7 @@ adminRoutes.get("/overview", (req, res) => {
     emails: count("SELECT COUNT(*) AS n FROM identities WHERE kind = 'email'"),
     activeToday: count("SELECT COUNT(DISTINCT player_id) AS n FROM sessions WHERE used_on = ?", today()),
     reports: counts(),
+    web: visits(days, ago),
     games: GAMES.map((g) => ({ ...described(g), ...figures(g), played: played[g.id] ?? null, inRange: figuresIn(g, days, ago) })),
   });
 });

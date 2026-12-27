@@ -233,6 +233,25 @@ function playedOf(g, p) {
   ];
 }
 
+/** The studio's site: '' is a browser that asks not to be tracked. */
+const FROM = { directe: "Directe (o no ho diu)", cercador: "Cercadors", xarxes: "Xarxes socials", itch: "itch.io", altres: "Altres webs", "": "Demanen no ser seguits" };
+function visitsOf(w) {
+  if (!w?.pages) return [el("p", { class: "hint" }, `No hi ha visites ${chosen().said}.`)];
+  const by = new Map(w.daily.map((d) => [d.day, d]));
+  const { days, ago } = chosen();
+  const all = Array.from({ length: days }, (_, i) => {
+    const day = new Date(Date.now() - (ago + days - 1 - i) * 86_400_000).toISOString().slice(0, 10);
+    return by.get(day) ?? { day, sessions: 0, pages: 0 };
+  });
+  return [
+    el("div", { class: "cards" }, card(num(w.sessions), `sessions, ${chosen().said}`), card(num(w.pages), "pàgines vistes")),
+    bars(all, (d) => d.sessions, (d) => `${date(d.day)}: ${num(d.sessions)} sessions, ${num(d.pages)} pàgines`),
+    table(["Pàgina", { num: "Vistes" }, { num: "Hi entren" }], Object.entries(w.byPage).filter(([p]) => p).sort(([, a], [, b]) => b.views - a.views).map(([p, x]) => el("tr", {}, el("td", {}, p), el("td", { class: "num" }, num(x.views)), el("td", { class: "num" }, num(x.entries))))),
+    table(["D'on venen", { num: "Sessions" }], Object.entries(w.from).sort(([, a], [, b]) => b - a).map(([o, n]) => el("tr", {}, el("td", {}, FROM[o] ?? o), el("td", { class: "num" }, num(n))))),
+    el("p", { class: "hint" }, "Una sessió és una entrada a la web des de fora; no són persones: qui torna compta una altra vegada. Dels navegadors que demanen no ser seguits només se'n compta l'entrada. Jugar no hi compta: és a «Jocs»."),
+  ];
+}
+
 /** All the games, and the accounts. */
 async function home() {
   const o = await api(`/overview?${periodQuery()}`);
@@ -251,6 +270,8 @@ async function home() {
       el("td", { class: "num" }, g.inRange ? num(g.inRange.players) : "—"), el("td", { class: "num" }, g.inRange ? num(g.inRange.subscribers) : "—"), el("td", { class: "num" }, g.inRange ? usd(g.inRange.spent) : "—"),
       el("td", {}, g.accounts ? [link(g, "jugadors", "Jugadors"), " · ", link(g, "settings", "Settings")] : el("span", { class: "hint" }, "sense comptes"))))),
     el("p", { class: "hint" }, `Jugadors: els comptes que hi han entrat o jugat ${chosen().said}. Subscriptors: els que ho han estat algun d'aquests dies. Les aventures i Vesper no tenen comptes: només se'n compta com s'hi juga, de tothom alhora, sense saber qui.`),
+    el("h2", {}, "La web"),
+    ...visitsOf(o.web),
     el("h2", {}, "Comptes"),
     !o.smtp && el("div", { class: "note" }, o.mail ? "Sense SMTP_URL: els codis de correu surten a la consola del panell." : "No s'envien correus: falten SMTP_URL i MAIL_FROM al .env del panell."),
     el("div", { class: "cards" }, card(num(o.players), "jugadors"), card(num(o.anonymous), "sense nom propi"), card(num(o.emails), "amb correu"), card(num(o.activeToday), "han jugat avui")),

@@ -64,6 +64,11 @@ VERBA's client of all this is `../verba/game/server/src/panel.ts`.
 
 A new game, also with no accounts: one more entry in `src/games.ts`.
 
+The studio's site sends its visits to the same place (`malaherbasoft/public/visites.js`, `src/visits.ts`):
+`{"joc": "web", "ev": "visita", "v": "<page>", "o": "<from>"}`, with `o` one of `dins`, `directe`, `cercador`, `xarxes`, `itch`,
+`altres`. A session is a page not come to from the site itself (`dins`), so nothing is kept in the browser. With GPC or DNT,
+only the session, with neither `v` nor `o`.
+
 `/api/e` is one of the three routes the world reaches (the others are `/api/report` and `/api/save/`, below): nginx sends those here and nothing else; at most 60 a minute from an
 address (only in memory, a minute). In `/etc/nginx/sites-available/malaherbasoft.cat`, with no access log:
 

@@ -8,6 +8,7 @@ import { fromBrowser, reportRoutes } from "./reports.ts";
 import { saveRoutes } from "./saves.ts";
 import { serviceRoutes } from "./serviceroutes.ts";
 import { allowed, countFromBrowser } from "./stats.ts";
+import { countVisit, WEB } from "./visits.ts";
 import { notice } from "./stripe.ts";
 import { heard } from "./subscriptions.ts";
 
@@ -51,7 +52,8 @@ export function app({ password, https = false, reportsKey = "" }: { password: st
     } catch {
       return void res.status(400).end();
     }
-    res.status(countFromBrowser(body) ? 204 : 400).end();
+    const web = (body as { joc?: unknown } | null)?.joc === WEB;
+    res.status((web ? countVisit(body) : countFromBrowser(body)) ? 204 : 400).end();
   });
   // What players report from inside the games (task 1053): open to the world as well.
   a.post("/api/report", ...fromBrowser);
