@@ -244,7 +244,7 @@ function visitsOf(w) {
     return by.get(day) ?? { day, sessions: 0, pages: 0 };
   });
   return [
-    el("div", { class: "cards" }, card(num(w.sessions), `sessions, ${chosen().said}`), card(num(w.pages), "pàgines vistes")),
+    el("div", { class: "cards" }, card(num(w.sessions), `sessions, ${chosen().said}`), card(num(w.pages), "pàgines vistes"), card(num(w.clicks.cafe ?? 0), "clics al cafè")),
     bars(all, (d) => d.sessions, (d) => `${date(d.day)}: ${num(d.sessions)} sessions, ${num(d.pages)} pàgines`),
     table(["Pàgina", { num: "Vistes" }, { num: "Hi entren" }], Object.entries(w.byPage).filter(([p]) => p).sort(([, a], [, b]) => b.views - a.views).map(([p, x]) => el("tr", {}, el("td", {}, p), el("td", { class: "num" }, num(x.views)), el("td", { class: "num" }, num(x.entries))))),
     table(["D'on venen", { num: "Sessions" }], Object.entries(w.from).sort(([, a], [, b]) => b - a).map(([o, n]) => el("tr", {}, el("td", {}, FROM[o] ?? o), el("td", { class: "num" }, num(n))))),

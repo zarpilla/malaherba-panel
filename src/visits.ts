@@ -9,14 +9,23 @@ export const WEB = "web";
 /** Where a page is come from. "dins" is another page of the site (not a session); '' is a browser that asks not to be tracked. */
 const FROM = ["dins", "directe", "cercador", "xarxes", "itch", "altres"];
 
-const add = db.prepare("INSERT INTO counters (day, game, origin, ev, v, n) VALUES (?, 'web', ?, 'visita', ?, 1) ON CONFLICT (day, game, origin, ev, v) DO UPDATE SET n = n + 1");
+const add = db.prepare("INSERT INTO counters (day, game, origin, ev, v, n) VALUES (?, 'web', ?, ?, ?, 1) ON CONFLICT (day, game, origin, ev, v) DO UPDATE SET n = n + 1");
 
-/** {"joc": "web", "ev": "visita", "v": "vesper", "o": "directe"}, or with neither `v` nor `o`. False when it is not good. */
+/** The links whose clicks are counted: the coffee of the foot of the page. */
+const CLICKS = ["cafe"];
+
+/** {"joc": "web", "ev": "clic", "v": "cafe"}, or {"joc": "web", "ev": "visita", "v": "vesper", "o": "directe"}, or with neither `v` nor `o`. False when it is not good. */
 export function countVisit(body: unknown): boolean {
   const { ev, v = "", o = "" } = body as { ev?: unknown; v?: unknown; o?: unknown };
+  const day = new Date().toISOString().slice(0, 10);
+  if (ev === "clic") {
+    if (typeof v !== "string" || !CLICKS.includes(v)) return false;
+    add.run(day, "", ev, v);
+    return true;
+  }
   if (ev !== "visita" || typeof v !== "string" || typeof o !== "string") return false;
   if (!(v === "" && o === "") && !(/^[a-z0-9-]{1,40}$/.test(v) && FROM.includes(o))) return false;
-  add.run(new Date().toISOString().slice(0, 10), o, v);
+  add.run(day, o, ev, v);
   return true;
 }
 
@@ -29,13 +38,19 @@ export interface Visits {
   byPage: Record<string, { views: number; entries: number }>;
   /** Sessions from each place. */
   from: Record<string, number>;
+  /** Clicks on each link of CLICKS. */
+  clicks: Record<string, number>;
 }
 
 /** `days` days that end `ago` days back (today is one, and ago 0). */
 export function visits(days: number, ago = 0): Visits {
-  const out: Visits = { sessions: 0, pages: 0, daily: [], byPage: {}, from: {} };
-  const rows = db.prepare("SELECT day, origin, v, n FROM counters WHERE game = 'web' AND ev = 'visita' AND day >= ? AND day <= ? ORDER BY day").all(...range(days, ago)) as { day: string; origin: string; v: string; n: number }[];
-  for (const { day, origin, v, n } of rows) {
+  const out: Visits = { sessions: 0, pages: 0, daily: [], byPage: {}, from: {}, clicks: {} };
+  const rows = db.prepare("SELECT day, origin, ev, v, n FROM counters WHERE game = 'web' AND day >= ? AND day <= ? ORDER BY day").all(...range(days, ago)) as { day: string; origin: string; ev: string; v: string; n: number }[];
+  for (const { day, origin, ev, v, n } of rows) {
+    if (ev === "clic") {
+      out.clicks[v] = (out.clicks[v] ?? 0) + n;
+      continue;
+    }
     const session = origin === "dins" ? 0 : n;
     if (out.daily.at(-1)?.day !== day) out.daily.push({ day, sessions: 0, pages: 0 });
     const d = out.daily.at(-1)!;
